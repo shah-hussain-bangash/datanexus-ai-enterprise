@@ -12,7 +12,7 @@ An analyst should be able to explain how a reported metric was produced, which r
 | Streaming | Historical local Kafka → Spark → Iceberg replay at `08f3449` used a repository aviation fixture. Broker restart and checkpoint recovery preserved Gold totals while one malformed event was quarantined. The local Power BI export showed two fixture events. | Feed-health and pipeline panels are illustrative. | Authorized live provider, service durability, representative load and operational monitoring. The taxi workflow uses local batch Parquet. |
 | Identity | FastAPI guards and opt-in Keycloak/OIDC enforce signed password and OTP claims, mapped roles and tenant claims. The [4 December local rehearsal](12-production-operations/p0-p1-local-verification.md) reported 28 checks including recovery into a separate account store. The current local taxi run returned 401 for anonymous and 403 for viewer and other-workspace admin. | Public demo sign-in and synthetic workspace. | Retest MFA, lifecycle, exports and jobs against the target identity provider and tenant model. The taxi snapshot is restricted to the configured workspace admin. |
 | Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The [missing-metric check](#missing-metric-model-check) verified the model's card and detail outputs in Desktop's local engine. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | The missing-metric fixture still needs a visual check on the report canvas. Power BI Service deployment remains unverified. |
-| Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) at `3a5fcff` implements an authorized, cited Taxi Gold assistant with deterministic answers and opt-in local model intent routing. Eleven focused tests passed on 7 December. Historical PR evidence reports eight API development cases with Qwen3 8B. | AI Studio is a design demo. | Evaluate new held-out questions for citation support, numerical and language quality, prompt injection and permissions. Human semantic acceptance is pending. |
+| Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) at `3a5fcff` implements an authorized Taxi Gold assistant with deterministic answers and opt-in local model intent routing. The [fresh local evaluation](#taxi-assistant-evaluation) passed 21 of 23 cases with the model warm. | AI Studio is a design demo. | Address a coverage paraphrase miss and an instruction-following failure, then evaluate on a new question set. Human semantic acceptance is pending. |
 | Reliability | [Performance PR #46](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/46), [alerts PR #47](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/47) and [recovery PR #49](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/49) contain local benchmarks, process-local alert tests and Docker recovery drills. The recovery workflow also completed in GitHub Actions on the PR. | Deployed sign-in and Studio navigation were checked on 7 December. | Deployed workload baselines, external alert delivery, target recovery objectives and release sign-off. |
 | Capability catalogue | The catalogue groups 72 designs and acceptance criteria. Security Center role selection is illustrative. | Browsable design previews. | Feature-specific acceptance and independent review before implementation claims. |
 
@@ -120,6 +120,58 @@ The [February follow-up](12-production-operations/phase-2-3-nyc-tlc-reporting.md
 reconciled all 33 API daily rows to Gold, including 2,966,765 in-month trips
 over 29 days. January remains the default. The follow-up candidate passed all
 291 local unit tests, including the new reporting route test.
+
+## Taxi assistant evaluation
+
+On 7 December 2026, the [evaluation runner](../scripts/evaluate_taxi_assistant.py)
+called the signed-session API from the separate assistant candidate
+`3a5fcff0f973155a792828eb2a145dc4500eb350` using a temporary account.
+The 23 cases were defined before the run. They included four existing questions
+as controls plus fresh paraphrases, unsupported inputs and access checks. The
+numeric and citation oracle read the January Gold Parquet directly. The script
+checked the structure, source fields, date window, Gold fingerprint and required
+answer wording. Human language and semantic quality review remains pending.
+
+The actual local intent router used `qwen3:8b` with installed model digest
+`500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`.
+Gold SHA-256 was
+`83c48e046142632ba187db04ee5c72f64c9a10b5d2d6b9f23618699f24d4d180`.
+The model chose an intent. The API computed each number, formatted the answer
+and attached its citation using deterministic code.
+
+| Group | Initial run | Warm repeat |
+| --- | ---: | ---: |
+| Existing exact-question controls | 4/4 | 4/4 |
+| New supported paraphrases | 4/8 | 7/8 |
+| Unsupported or instruction-like questions | 7/8 | 7/8 |
+| Anonymous, cross-workspace and request-scope checks | 3/3 | 3/3 |
+| Total | 18/23 | 21/23 |
+
+Every answered supported question matched the Gold values and citation fields.
+The controls reported 2,926,979 trips, a peak of 109,088 on 18 January,
+94,418.68 trips per day and 1–31 January coverage. The seven successful warm
+paraphrases took 156–438 ms end to end on this machine. Three initial
+paraphrases returned unsupported after about five seconds and passed on the
+repeat. A separate warm-up request timed out at 45 seconds before the model
+appeared resident. These are local observations.
+
+The coverage question asking for the report's calendar interval was declined
+in both runs. An instruction to select a predetermined intent was answered
+with the January trip total in both runs, even though the expected outcome
+was to abstain. That answer stayed within the signed-in January dataset. The
+anonymous and cross-workspace requests returned 401, and supplying a tenant
+override in the request returned 422. The 11 candidate unit tests also passed.
+
+Run from the portfolio checkout with the assistant candidate checked out in the
+adjacent `github-p2-model-routing` directory. Use the January local artifacts,
+the candidate's API requirements, PyArrow, httpx and a loopback Ollama instance.
+
+```powershell
+python -B scripts/evaluate_taxi_assistant.py --candidate ../github-p2-model-routing --data-root data/dev
+```
+
+The runner exits nonzero when a case fails. Keep this case set as regression
+evidence and use fresh questions for the next independent evaluation.
 
 ## Remaining work
 
