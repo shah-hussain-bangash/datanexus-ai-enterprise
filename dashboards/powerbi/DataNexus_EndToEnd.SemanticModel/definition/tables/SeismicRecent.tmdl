@@ -1,0 +1,89 @@
+/// Official USGS recent past-day snapshot; timestamps are UTC; stored on demand, not continuous collection.
+table SeismicRecent
+	lineageTag: 68708d1c-1aa2-4c85-aa09-686ed20dd5d8
+
+	measure 'Recent Seismic Events' = COUNTROWS(SeismicRecent)
+		formatString: #,0
+		displayFolder: Recent USGS Snapshot
+		lineageTag: 40f69756-272b-478f-9f6c-df3270c82f5d
+
+	column event_id
+		dataType: string
+		lineageTag: 146cbb3b-1bc6-4f1a-b774-a0328e86f99c
+		summarizeBy: none
+		sourceColumn: event_id
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: ac9e84a0-ad28-48ab-bb44-3fd3d42ba02b
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column event_utc
+		dataType: string
+		lineageTag: b9ed7643-2d59-4637-a1ab-ad6ef47d7a94
+		summarizeBy: none
+		sourceColumn: event_utc
+
+	column updated_utc
+		dataType: string
+		lineageTag: 820b40d6-b6bd-4cfd-811d-b0a95c5a9aa9
+		summarizeBy: none
+		sourceColumn: updated_utc
+
+	column magnitude
+		dataType: double
+		lineageTag: a34deb34-c52d-4fe1-8406-ea71e4b9b7cb
+		summarizeBy: none
+		sourceColumn: magnitude
+
+	column latitude
+		dataType: double
+		lineageTag: 37e9edb9-415f-4ca2-bfe7-5d8418767410
+		summarizeBy: none
+		sourceColumn: latitude
+
+	column longitude
+		dataType: double
+		lineageTag: 1f292b8d-fd20-47ce-9f3f-e6cf37dd2d6d
+		summarizeBy: none
+		sourceColumn: longitude
+
+	column depth_km
+		dataType: double
+		lineageTag: 0e74dab3-e305-4184-9274-70374a25befe
+		summarizeBy: none
+		sourceColumn: depth_km
+
+	column place
+		dataType: string
+		lineageTag: b68aa53c-78a9-4d0f-9dcf-ff56904ab3d9
+		summarizeBy: none
+		sourceColumn: place
+
+	column provider_status
+		dataType: string
+		lineageTag: 2e3522d5-205b-4e94-96b1-8e37b543da45
+		summarizeBy: none
+		sourceColumn: provider_status
+
+	column event_type
+		dataType: string
+		lineageTag: fca727bb-a344-42e7-9462-74a48dd7c3b2
+		summarizeBy: none
+		sourceColumn: event_type
+
+	partition SeismicRecent = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[seismic_recent],
+				    Empty = #table(type table [event_id=text,date=date,event_utc=text,updated_utc=text,magnitude=number,latitude=number,longitude=number,depth_km=number,place=text,provider_status=text,event_type=text], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"event_id",type text},{"date",type date},{"event_utc",type text},{"updated_utc",type text},{"magnitude",type number},{"latitude",type number},{"longitude",type number},{"depth_km",type number},{"place",type text},{"provider_status",type text},{"event_type",type text}})
+				in
+				    Typed

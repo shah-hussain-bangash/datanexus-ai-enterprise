@@ -133,7 +133,10 @@ def main():
     parser.add_argument("--csv", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, default=ROOT)
     args = parser.parse_args()
-    snapshot = import_csv(args.csv, args.output_dir)
+    try:
+        snapshot = import_csv(args.csv, args.output_dir)
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f"EIA snapshot rejected: {exc}\n")
     print(json.dumps({"rows": len(snapshot["records"]), "latest": snapshot["records"][-1]}, indent=2))
 
 

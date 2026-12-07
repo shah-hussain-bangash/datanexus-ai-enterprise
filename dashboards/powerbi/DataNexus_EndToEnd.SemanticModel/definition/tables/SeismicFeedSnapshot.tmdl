@@ -1,0 +1,57 @@
+/// Official USGS recent past-day snapshot; timestamps are UTC; stored on demand, not continuous collection.
+table SeismicFeedSnapshot
+	lineageTag: 9cca8480-423c-4175-9759-9097f7e76bc4
+
+	column provider_generated_utc
+		dataType: string
+		lineageTag: a7400948-7eb4-4dfd-a463-c0209c276f04
+		summarizeBy: none
+		sourceColumn: provider_generated_utc
+
+	column retrieved_at_utc
+		dataType: string
+		lineageTag: 01f76366-98c6-43fa-9690-73f175835f24
+		summarizeBy: none
+		sourceColumn: retrieved_at_utc
+
+	column exported_at_utc
+		dataType: string
+		lineageTag: 15cea784-c571-4066-8f6a-f7c7a1af7ea7
+		summarizeBy: none
+		sourceColumn: exported_at_utc
+
+	column age_seconds_at_export
+		dataType: int64
+		lineageTag: 8d71254a-6f0f-40f0-bb58-c94cf2ab1501
+		summarizeBy: none
+		sourceColumn: age_seconds_at_export
+
+	column event_count
+		dataType: int64
+		lineageTag: 9098b2c1-7394-447a-975e-2663cecd381c
+		summarizeBy: none
+		sourceColumn: event_count
+
+	column freshness_at_export
+		dataType: string
+		lineageTag: fc90539d-ff9f-4144-ba34-eb9c2fda4da5
+		summarizeBy: none
+		sourceColumn: freshness_at_export
+
+	column mode
+		dataType: string
+		lineageTag: 1c5a0ed4-2267-4c62-a53c-a01263afbec5
+		summarizeBy: none
+		sourceColumn: mode
+
+	partition SeismicFeedSnapshot = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[seismic_recent_snapshot],
+				    Empty = #table(type table [provider_generated_utc=text,retrieved_at_utc=text,exported_at_utc=text,age_seconds_at_export=Int64.Type,event_count=Int64.Type,freshness_at_export=text,mode=text], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"provider_generated_utc",type text},{"retrieved_at_utc",type text},{"exported_at_utc",type text},{"age_seconds_at_export",Int64.Type},{"event_count",Int64.Type},{"freshness_at_export",type text},{"mode",type text}})
+				in
+				    Typed

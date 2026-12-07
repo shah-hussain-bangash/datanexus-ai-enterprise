@@ -170,6 +170,8 @@ complete time coverage, licensing or production readiness.
 
 ### Open, refresh and save
 
+For the browser preview, select **Launch live demo** on the sign-in page to go directly to Power BI Studio. [Open Power BI Studio through demo sign-in](https://datanexus-demo.onrender.com/sign-in?returnTo=%2Fworkspaces%3Fdomain%3Dmobility%26view%3Dpowerbi-studio)
+
 Open [DataNexus_Unified.pbip](dashboards/powerbi/DataNexus_Unified.pbip) in
 Power BI Desktop and follow the [local data setup instructions](dashboards/powerbi/README.md).
 

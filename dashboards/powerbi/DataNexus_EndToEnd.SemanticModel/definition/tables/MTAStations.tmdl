@@ -1,0 +1,38 @@
+/// Official Open NY January 2024 historical observations; local NYC time; modes kept separate; no taxi-zone join; no live connection.
+table MTAStations
+
+	column station_key
+		dataType: string
+		summarizeBy: none
+		sourceColumn: station_key
+
+	column transit_mode
+		dataType: string
+		summarizeBy: none
+		sourceColumn: transit_mode
+
+	column station_complex_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: station_complex_id
+
+	column station_complex
+		dataType: string
+		summarizeBy: none
+		sourceColumn: station_complex
+
+	column borough
+		dataType: string
+		summarizeBy: none
+		sourceColumn: borough
+
+	partition MTAStations = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Rows = Table.FromRecords(Inventory[mta_stations]),
+				    Typed = Table.TransformColumnTypes(Rows, {{"station_key",type text},{"transit_mode",type text},{"station_complex_id",type text},{"station_complex",type text},{"borough",type text}}),
+				    Valid = if Table.RowCount(Typed)=Table.RowCount(Table.Distinct(Typed,{"station_key"})) then Typed else error "Duplicate MTA station key"
+				in
+				    Valid
