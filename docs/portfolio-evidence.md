@@ -45,6 +45,25 @@ verify the interface and its acceptance labels.
 python -B -m unittest discover -s tests/browser -p test_dashboard_acceptance.py -k test_02 -k test_03 -v
 ```
 
+## Local historical reporting regression
+
+The initial full Chromium run passed 10 of 11 browser tests. A synthetic
+snapshot using the older `trip_distance_sum` field caused the Portal to
+throw when formatting the missing `distance_sum` value. The reporting panel
+now accepts both field names and displays an unavailable message if a daily
+row has no usable distance. The regression check confirmed the combined
+distance across both formats, then removed a distance and confirmed the
+unavailable state.
+
+The rerun passed all 11 browser tests and 305 Python tests. Type checking and
+the production web build passed locally. The browser regression used
+synthetic API responses in an isolated Portal.
+
+```powershell
+python -B -m unittest discover -s tests/browser -p test_dashboard_acceptance.py -v
+python -B -m unittest discover -s tests
+```
+
 ## Reproduce the taxi workflow
 
 Use a clean local checkout with Python, PyArrow, and the dependencies in `apps/api/requirements.txt` plus `httpx`. Keep all data in ignored storage. Download once from TLC if the matching Parquet and acquisition manifest are absent. Confirm the [source register](04-data-architecture/source-register.md) before any external sharing.

@@ -227,7 +227,7 @@ class BrowserAcceptanceTests(unittest.TestCase):
             "in_month_days":2,"outside_month_days":1,
             "daily":[
                 {"date":"2024-01-01","trip_count":4,"trip_distance_sum":6,"total_amount_sum":50,"within_source_month":True},
-                {"date":"2024-01-02","trip_count":6,"trip_distance_sum":8,"total_amount_sum":70,"within_source_month":True},
+                {"date":"2024-01-02","trip_count":6,"distance_sum":8,"total_amount_sum":70,"within_source_month":True},
                 {"date":"2024-02-01","trip_count":2,"trip_distance_sum":3,"total_amount_sum":20,"within_source_month":False},
             ],"caveat":"SYNTHETIC BROWSER TEST DATA ONLY"
         }
@@ -236,6 +236,7 @@ class BrowserAcceptanceTests(unittest.TestCase):
         explorer=page.locator(".tlc-explorer")
         explorer.wait_for(timeout=15000)
         self.assertIn("10",explorer.locator(".tlc-kpis").inner_text())
+        self.assertIn("14 mi",explorer.locator(".tlc-kpis").inner_text())
         self.assertEqual(explorer.locator(".tlc-table tbody tr").count(),2)
         explorer.get_by_label("Historical from date").fill("2024-01-02")
         self.assertEqual(explorer.locator(".tlc-table tbody tr").count(),1)
@@ -248,6 +249,12 @@ class BrowserAcceptanceTests(unittest.TestCase):
         self.assertEqual(explorer.locator(".tlc-table tbody tr").count(),3)
         self.assertIn("Outside January",explorer.locator(".tlc-table").inner_text())
         self.assertIn("12",explorer.locator(".tlc-kpis").inner_text())
+
+        del fake["daily"][0]["trip_distance_sum"]
+        page.reload()
+        panel=page.get_by_role("article",name="Local NYC TLC Gold reporting")
+        panel.get_by_text("The reporting snapshot is incomplete or invalid",exact=False).wait_for(timeout=15000)
+        self.assertEqual(panel.locator(".tlc-explorer").count(),0)
 
     def test_11_historical_reporting_no_session_shows_unavailable(self):
         page=self.open("historical")

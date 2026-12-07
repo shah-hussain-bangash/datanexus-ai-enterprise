@@ -1,13 +1,13 @@
 "use client";
 import {useEffect,useState} from "react";
 import Link from "next/link";
-import HistoricalGoldExplorer from "./historical-gold-explorer";
+import HistoricalGoldExplorer, {type GoldDay} from "./historical-gold-explorer";
 import {Database,ShieldCheck,RefreshCw,AlertTriangle,LockKeyhole} from "lucide-react";
 
 type Source={id:string;name:string;historical:string;latest:string;historical_state:string;latest_state:string;approved_snapshot:string|null;verified_rows:number|null};
 type Catalog={tenant_id:string;environment:string;sources:Source[]};
 type Bronze={tenant_id:string;source:string;state:string;downloads:{period:string;file_name:string;bytes:number;sha256:string;stage:string;schema_validated:boolean;row_count:null}[];caveat:string};
-type GoldReport={tenant_id:string;source_month:string;source_sha256:string;validated_source_rows:number;silver_rows:number;quarantined_rows:number;in_month_trip_count:number;outside_month_trip_count:number;in_month_days:number;outside_month_days:number;daily:{date:string;trip_count:number;distance_sum:number;total_amount_sum:number;within_source_month:boolean}[];caveat:string};
+type GoldReport={tenant_id:string;source_month:string;source_sha256:string;validated_source_rows:number;silver_rows:number;quarantined_rows:number;in_month_trip_count:number;outside_month_trip_count:number;in_month_days:number;outside_month_days:number;daily:GoldDay[];caveat:string};
 type QualityEvidence={tenant_id:string;state:string;source_month:string;accepted_percent:number;quarantined_percent:number;source_records:number;silver_records:number;quarantined_records:number;out_of_month_trips:number;report_age_hours:number;report_age_band:string;validation_warning_counts:Record<string,number>;transformation_rejection_reasons:Record<string,number>;reconciliation_ok:boolean;production_approved:boolean;validation_completed_at_utc:string;report_generated_at_utc:string;live_source_freshness:null;caveat:string};
 type MtaObservation={event_id:string;feed_id:string;provider_timestamp_utc:string;observation_age_seconds:number;entities:number;trip_updates:number;vehicle_positions:number;alerts:number};
 type MtaResponse={tenant_id:string;state:string;count:number;observations:MtaObservation[];live_stream_connected:boolean;production_approved:boolean;caveat?:string};
@@ -20,6 +20,29 @@ type MtaRecoveryReport={checked_at_utc:string;backup_file_name:string;backup_rec
 type MtaRecoveryResponse={tenant_id:string;state:string;report:MtaRecoveryReport|null;production_approved:boolean;caveat:string};
 type Readiness={tenant_id:string;release_status:string;approved_controls:number;required_controls:number;controls:{id:string;status:string}[]};
 type Load<T>={state:"loading"|"ready"|"unauthorized"|"error";data?:T;message?:string};
+
+function readGoldReport(payload:unknown):GoldReport|null{
+ if(!payload||typeof payload!=="object")return null;
+ const report=payload as GoldReport;
+ if(typeof report.source_month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(report.source_month)||
+    typeof report.source_sha256!=="string"||!Array.isArray(report.daily)||
+    (report.caveat!==undefined&&typeof report.caveat!=="string")||
+    [report.validated_source_rows,report.silver_rows,report.quarantined_rows,report.in_month_trip_count,
+     report.outside_month_trip_count,report.in_month_days,report.outside_month_days]
+     .some(value=>value!==undefined&&!Number.isFinite(value)))return null;
+
+ const daily:GoldDay[]=[];
+ for(const row of report.daily as (GoldDay & {trip_distance_sum?:number})[]){
+  if(!row||typeof row!=="object")return null;
+  const distance=row.distance_sum===undefined?row.trip_distance_sum:row.distance_sum;
+  if(typeof row.date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(row.date)||
+     !Number.isFinite(row.trip_count)||row.trip_count<0||!Number.isFinite(row.total_amount_sum)||
+     typeof row.within_source_month!=="boolean"||typeof distance!=="number"||!Number.isFinite(distance))return null;
+  daily.push({...row,distance_sum:distance});
+ }
+ return {...report,daily};
+}
+
 export default function BackendEvidence(){
  const [catalog,setCatalog]=useState<Load<Catalog>>({state:"loading"});
  const [readiness,setReadiness]=useState<Load<Readiness>>({state:"loading"});
@@ -34,13 +57,17 @@ export default function BackendEvidence(){
  const [refresh,setRefresh]=useState(0);
  useEffect(()=>{
   let live=true;
-  async function load<T>(path:string, setter:(value:Load<T>)=>void){
+  async function load<T>(path:string, setter:(value:Load<T>)=>void, read?:(payload:unknown)=>T|null){
    try{
     const result=await fetch("/api/portal/"+path,{credentials:"same-origin",cache:"no-store"});
     if(!live)return;
     if(result.status===401||result.status===403){setter({state:"unauthorized",message:"Authentication or permission required"});return}
     if(!result.ok){setter({state:"error",message:"Backend unavailable (HTTP "+result.status+")"});return}
-    setter({state:"ready",data:await result.json() as T});
+    const payload:unknown=await result.json();
+    if(!live)return;
+    const data=read?read(payload):payload as T;
+    if(data===null&&read){setter({state:"error",message:"The reporting snapshot is incomplete or invalid"});return}
+    setter({state:"ready",data:data as T});
    }catch{
     if(live)setter({state:"error",message:"Cannot reach backend API"});
    }
@@ -49,7 +76,7 @@ export default function BackendEvidence(){
   void load<Catalog>("catalog",setCatalog);
   void load<Readiness>("readiness",setReadiness);
   void load<Bronze>("nyc-tlc/bronze",setBronze);
-  void load<GoldReport>("nyc-tlc/reporting",setGold);
+  void load<GoldReport>("nyc-tlc/reporting",setGold,readGoldReport);
   void load<QualityEvidence>("nyc-tlc/quality",setQuality);
   void load<MtaResponse>("mta/observations",setMta);
   void load<MtaMonitor>("mta/monitor",setMonitor);
