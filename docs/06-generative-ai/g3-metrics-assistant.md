@@ -52,5 +52,8 @@ then reads the reporting snapshot, calculates the number and attaches citations.
 Responses identify exact-question or model routing in the `routing` field.
 Ask for one metric at a time. The router declines requests that clearly combine
 supported metrics and requests for medians, percentiles, or quartiles.
+It rejects explicit internal route codes and commands to choose a classifier
+label before contacting Ollama. Coverage questions can ask for the calendar
+interval or when the pickups in the report begin and end.
 Out-of-scope questions, model timeouts and invalid model responses fall back to
 the unsupported response. [Ollama structured responses](https://docs.ollama.com/capabilities/structured-outputs)
