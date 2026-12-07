@@ -19,10 +19,13 @@ from mta_monitor import latest_monitor
 from mta_alert_history import read_alert_history
 from mta_incident_review import review_status
 from mta_recovery_evidence import latest_recovery
+from request_metrics import METRICS_PATH, RequestMetrics, RequestMetricsMiddleware
 from login_throttle import throttle, WINDOW_SECONDS
 from audit_store import enabled as audit_enabled, initialize as initialize_audit, record_event, recent_events
 DB_PATH = os.getenv("DATANEXUS_SQLITE_PATH", "/opt/project/data/dev/aviation.sqlite3")
 app = FastAPI(title="DataNexus Portal API", version="0.2.1")
+request_stats = RequestMetrics()
+app.add_middleware(RequestMetricsMiddleware, metrics=request_stats)
 
 @app.on_event("startup")
 def startup_storage():
@@ -160,6 +163,12 @@ def source_catalog(user: dict = Depends(require_permission("catalog:read"))):
 @app.get("/api/v1/readiness")
 def source_readiness(user: dict = Depends(require_permission("readiness:read"))):
     return get_readiness(require_tenant(user))
+
+@app.get(METRICS_PATH)
+def request_metrics(response: Response, user: dict = Depends(require_permission("operations:read"))):
+    require_tenant(user, requested_tenant=os.getenv("DATANEXUS_ADMIN_TENANT", "demo"))
+    response.headers["Cache-Control"] = "no-store"
+    return request_stats.snapshot()
 
 @app.get("/api/v1/nyc-tlc/bronze")
 def nyc_tlc_bronze(user: dict = Depends(require_local_evidence)):

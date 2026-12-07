@@ -1,0 +1,70 @@
+table SeismicEvents
+	lineageTag: e9b52938-936d-48da-8c8a-4412d118a21c
+
+	measure 'Seismic Events' = COUNTROWS(SeismicEvents)
+		formatString: #,0
+		lineageTag: 55c17119-8507-42ab-8b4f-83a4acfe5dba
+
+	measure 'Mean Magnitude' = AVERAGE(SeismicEvents[magnitude])
+		formatString: 0.00
+		lineageTag: 03e4eff1-99c0-4a7c-9b67-6bfb9f8b7038
+
+	column event_id
+		dataType: string
+		lineageTag: 7d18b221-aaa6-4f66-8bc2-5a1d8c510204
+		sourceColumn: event_id
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: b382c5b1-a078-404b-a00c-3b15577ac86c
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+		annotation SummarizationSetBy = Automatic
+
+	column event_utc
+		dataType: string
+		lineageTag: 3e5ed835-c572-4016-a957-ddcd6c329ebb
+		sourceColumn: event_utc
+
+	column magnitude
+		dataType: double
+		lineageTag: 01e732e1-89d7-436b-b6fe-31d3a2e96183
+		sourceColumn: magnitude
+
+	column latitude
+		dataType: double
+		lineageTag: 4b99b5c9-dd40-4799-9bcc-7859a251b03d
+		sourceColumn: latitude
+
+	column longitude
+		dataType: double
+		lineageTag: 6dfe1315-bea8-427a-a164-8d32f96347d6
+		sourceColumn: longitude
+
+	column depth_km
+		dataType: double
+		lineageTag: ada9a6f5-3906-4140-8dc3-1a70b8b01a59
+		sourceColumn: depth_km
+
+	column place
+		dataType: string
+		lineageTag: 38a6afaa-0148-422b-84a1-6ad39663a1ec
+		sourceColumn: place
+
+	partition SeismicEvents = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[seismic_events],
+				    Empty = #table(type table [event_id=text,date=date,event_utc=text,magnitude=number,latitude=number,longitude=number,depth_km=number,place=text], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"event_id",type text},{"date",type date},{"event_utc",type text},{"magnitude",type number},{"latitude",type number},{"longitude",type number},{"depth_km",type number},{"place",type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

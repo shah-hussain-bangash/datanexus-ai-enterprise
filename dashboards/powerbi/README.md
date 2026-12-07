@@ -29,13 +29,31 @@ provider data or writes to those artifacts. Then use Home > Refresh in Power BI.
 The teal Home > Refresh label on the report is a reminder; it is not an
 in-report refresh action. Dataset selection filters imported data immediately.
 
+## Interactive report and recent source readings
+
+[DataNexus_Interactive_Dashboard.pbip](DataNexus_Interactive_Dashboard.pbip)
+opens a separate single-page report with nine report options across eight data
+domains and a recent source readings table. In Power BI Desktop, set
+`DataNexusRoot` and `PowerBIDataRoot` under **Transform data > Edit parameters**.
+
+From the repository root, export the local data and then select **Home > Refresh**:
+
+```text
+python dashboards/powerbi/Update_DataNexus_Overview.py --repo <DataNexusRoot> --output <PowerBIDataRoot>/DataNexus_Overview_Data.json
+```
+
+This export uses existing local artifacts. Recent readings show the provider's
+recorded source time.
+
 ## Save dashboard work to GitHub
 
 Edit and save this PBIP project. The authoring computer's dashboard-only watcher
-waits for a stable save, sanitizes machine-specific paths, and pushes project
-source to this folder using existing Git credentials. Automatic uploads require
-the computer to be running and online. Unrelated repository changes are never
-staged, and force-push is never used.
+waits for a stable save, sanitizes machine-specific paths, and publishes additions
+and edits to the Unified PBIP entry point, report, and semantic model. Shared
+documentation, exporters, and other Power BI projects stay outside its publish
+scope. If a tracked Unified file disappears, the watcher pauses publishing so
+the removal can be reviewed. Automatic uploads use existing Git credentials
+and require the authoring computer to be running and online.
 
 PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
 credentials, and logs remain local. This is editable report source, not a live
