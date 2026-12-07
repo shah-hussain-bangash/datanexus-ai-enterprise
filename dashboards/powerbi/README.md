@@ -1,29 +1,5 @@
 # DataNexus AI - one-page Power BI dashboard
 
-## Interactive report and recent readings
-
-Open [DataNexus_Interactive_Dashboard.pbip](DataNexus_Interactive_Dashboard.pbip) in Power BI Desktop for the verified single-page overview with nine selectable reports, eight data domains, and a recent source readings table. The report uses local imports.
-
-Set `DataNexusRoot` to your checkout and `PowerBIDataRoot` to a local export directory using **Transform data > Edit parameters**. A fresh clone includes the report and model definitions. Refresh also requires the validated local data and manifests under `data/dev`, including the [January NYC Taxi reporting artifacts](../../docs/12-production-operations/phase-2-3-nyc-tlc-reporting.md).
-
-Generate the overview from those local inputs. Use `--require-chart-inputs` to check all nine views before replacing the export. After a successful export, select **Home > Refresh** in Power BI Desktop.
-
-```text
-python dashboards/powerbi/Update_DataNexus_Overview.py --repo <DataNexusRoot> --output <PowerBIDataRoot>/DataNexus_Overview_Data.json --require-chart-inputs
-```
-
-The recent reading panel shows each snapshot's source timestamp. Run `python scripts/ingest_usgs_recent.py --execute` from the checkout to obtain a new USGS past-day snapshot before exporting. The export uses provider timestamps and preserves the last output if validation fails. The repository includes the project definitions and loaders. Refresh requires each applicable local dataset and its manifest.
-
-To collect the four current public readings and generate the verified overview in one command, run:
-
-```text
-python scripts/refresh_powerbi_public_snapshots.py --repo <DataNexusRoot> --output <PowerBIDataRoot>/DataNexus_Overview_Data.json --energy-recent-dir <validated-EIA-snapshot-directory>
-```
-
-The command collects earthquake, weather, coastal-water, and river snapshots. It uses a stored EIA snapshot prepared with `ingest_eia930_recent.py`, since EIA publishes that data on a separate schedule. If you have a downloaded EIA-930 BALANCE CSV, use `--energy-csv <path-to-EIA-file>` in place of `--energy-recent-dir` to validate it during the same command. The overview is replaced only when all nine chart inputs validate and the recent source timestamps are at least as new as those in the existing export. Open the report and click **Home > Refresh** to import the file.
-
-## Unified report
-
 Open `DataNexus_Unified.pbip` in Power BI Desktop. The single dataset dropdown
 updates all five KPI cards, weekday pattern, daily trend, daily value chart,
 record quality donut, and daily analysis table on the same page.
@@ -53,13 +29,37 @@ provider data or writes to those artifacts. Then use Home > Refresh in Power BI.
 The teal Home > Refresh label on the report is a reminder; it is not an
 in-report refresh action. Dataset selection filters imported data immediately.
 
+## Interactive report and recent readings
+
+Open [DataNexus_Interactive_Dashboard.pbip](DataNexus_Interactive_Dashboard.pbip) in Power BI Desktop for the verified single-page overview with nine selectable reports, eight data domains, and a recent source readings table. The report uses local imports.
+
+Set `DataNexusRoot` to your checkout and `PowerBIDataRoot` to a local export directory using **Transform data > Edit parameters**. A fresh clone includes the report and model definitions. Refresh also requires the validated local data and manifests under `data/dev`, including the [January NYC Taxi reporting artifacts](../../docs/12-production-operations/phase-2-3-nyc-tlc-reporting.md).
+
+Generate the overview from those local inputs. Use `--require-chart-inputs` to check all nine views before replacing the export. After a successful export, select **Home > Refresh** in Power BI Desktop.
+
+```text
+python dashboards/powerbi/Update_DataNexus_Overview.py --repo <DataNexusRoot> --output <PowerBIDataRoot>/DataNexus_Overview_Data.json --require-chart-inputs
+```
+
+The recent reading panel shows each snapshot's source timestamp. Run `python scripts/ingest_usgs_recent.py --execute` from the checkout to obtain a new USGS past-day snapshot before exporting. The export uses provider timestamps and preserves the last output if validation fails. The repository includes the project definitions and loaders. Refresh requires each applicable local dataset and its manifest.
+
+To collect the four current public readings and generate the verified overview in one command, run:
+
+```text
+python scripts/refresh_powerbi_public_snapshots.py --repo <DataNexusRoot> --output <PowerBIDataRoot>/DataNexus_Overview_Data.json --energy-recent-dir <validated-EIA-snapshot-directory>
+```
+
+The command collects earthquake, weather, coastal-water, and river snapshots. It uses a stored EIA snapshot prepared with `ingest_eia930_recent.py`, since EIA publishes that data on a separate schedule. If you have a downloaded EIA-930 BALANCE CSV, use `--energy-csv <path-to-EIA-file>` in place of `--energy-recent-dir` to validate it during the same command. The overview is replaced only when all nine chart inputs validate and the recent source timestamps are at least as new as those in the existing export. Open the report and click **Home > Refresh** to import the file.
+
 ## Save dashboard work to GitHub
 
 Edit and save this PBIP project. The authoring computer's dashboard-only watcher
-waits for a stable save, sanitizes machine-specific paths, and pushes project
-source to this folder using existing Git credentials. Automatic uploads require
-the computer to be running and online. Unrelated repository changes are never
-staged, and force-push is never used.
+waits for a stable save, sanitizes machine-specific paths, and publishes additions
+and edits to the Unified PBIP entry point, report, and semantic model. Shared
+documentation, exporters, and other Power BI projects stay outside its publish
+scope. If a tracked Unified file disappears, the watcher pauses publishing so
+the removal can be reviewed. Automatic uploads use existing Git credentials
+and require the authoring computer to be running and online.
 
 PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
 credentials, and logs remain local. This is editable report source, not a live
