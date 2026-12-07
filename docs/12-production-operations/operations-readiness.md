@@ -19,3 +19,6 @@ Version datasets, encrypt backups, restore PostgreSQL/state, reconstruct materia
 
 ## Release readiness
 Change approval, staged rollout, smoke tests, rollback runbook, incident contacts, license review and security sign-off.
+
+The [local Portal API rollback drill](g5-portal-config-rollback.md) verifies
+that sign-in recovers after restoring a known-good configuration.
