@@ -5,11 +5,12 @@ Run: python -m unittest discover -s tests/browser -p 'test_*.py' -v
 Override: DATANEXUS_BASE_URL=http://127.0.0.1:13000
 """
 import os
+import re
 import unittest
 from pathlib import Path
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 except ImportError:
     sync_playwright = None
 
@@ -71,22 +72,73 @@ class BrowserAcceptanceTests(unittest.TestCase):
 
     def test_02_72_capability_studio_search_and_tabs(self):
         page = self.open("capabilities")
-        page.get_by_text("CAPABILITY 01 / 72", exact=False).first.wait_for()
-        page.get_by_role("tab", name="Workflow").first.click()
-        page.get_by_role("tab", name="Acceptance").first.click()
+        studio = page.get_by_role("region", name="Enterprise capability UX studio")
+        studio.get_by_role("heading", name="All 72 enterprise capabilities").wait_for()
+        studio.get_by_role("tab", name="Workflow", exact=True).click()
+        groups = {
+            "Dashboard UI/UX": 12, "Domain integrations": 8, "Historical big data": 10,
+            "Streaming data": 10, "Power BI": 8, "ML/GenAI/Agents": 7,
+            "Security/governance": 9, "Production/reliability": 8,
+        }
+        seen = []
+        choices = studio.get_by_role("list", name="Capability selection").get_by_role("button")
+        acceptance = studio.get_by_role("tab", name="Acceptance", exact=True)
+        for group, count in groups.items():
+            studio.get_by_role("button", name=f"{group} {count}", exact=True).click()
+            expect(choices).to_have_count(count)
+            for button in choices.all():
+                identifier = button.locator(".cap-list-number").inner_text()
+                status = button.get_by_text("UI specification · awaiting acceptance", exact=True)
+                expected_title = status.evaluate("(el) => el.parentElement.firstChild.textContent")
+                button.click()
+                expect(studio.get_by_text(f"CAPABILITY {identifier} / 72", exact=True)).to_be_visible()
+                expect(studio.get_by_role("heading", name=expected_title, exact=True, level=3)).to_be_visible()
+                acceptance.click()
+                expect(acceptance).to_have_attribute("aria-selected", "true")
+                expect(studio.locator('input[type="checkbox"]:disabled:not(:checked)')).to_have_count(6)
+                expect(studio.get_by_text("Acceptance status: pending independent verification", exact=True)).to_be_visible()
+                seen.append(int(identifier))
+        self.assertEqual(sorted(seen), list(range(1, 73)))
+        search = studio.get_by_role("textbox", name="Search capabilities")
+        search.fill("16-control independent release evidence signoff")
+        expect(choices).to_have_count(1)
+        expect(choices.first).to_contain_text("16-control independent release evidence signoff")
         self.assertIn("view=capabilities", page.url)
-        self.assertTrue(page.get_by_text("CONCEPT UI", exact=False).count() >= 1)
 
     def test_03_76_task_roadmap_search_filters_and_status(self):
         page = self.open("implementation")
-        page.get_by_role("heading", name="76 implementation and verification tasks").wait_for()
-        self.assertIn("76/76", page.locator(".ir-kpis").inner_text())
-        page.get_by_role("textbox", name="Search the 76 implementation tasks").fill("security penetration")
-        page.get_by_text("Security penetration testing").first.wait_for()
-        page.get_by_role("textbox", name="Search the 76 implementation tasks").fill("")
-        page.get_by_role("combobox", name="Filter by workstream").select_option(label="Generative AI")
-        self.assertIn("6 tasks match", page.locator(".ir-list-heading").inner_text())
-        self.assertIn("No production verification", page.locator(".ir-detail").inner_text())
+        roadmap = page.get_by_role("region", name="76-task enterprise implementation roadmap")
+        roadmap.get_by_role("heading", name="76 implementation and verification tasks").wait_for()
+        group_select = roadmap.get_by_role("combobox", name="Filter by workstream")
+        group_options = group_select.get_by_role("option").all_text_contents()
+        self.assertEqual(len(group_options), 11)
+        listing = roadmap.get_by_role("complementary", name="Remaining tasks")
+        tasks = listing.get_by_role("button")
+        expect(tasks).to_have_count(76)
+        seen = []
+        for group in group_options[1:]:
+            group_select.select_option(label=group)
+            group_tasks = tasks.all()
+            self.assertTrue(group_tasks, group)
+            expect(listing.get_by_text(f"{len(group_tasks)} tasks match", exact=True)).to_be_visible()
+            for task in group_tasks:
+                self.assertEqual(task.locator("small").inner_text(), group)
+                seen.append(int(task.locator(".ir-index").inner_text()))
+        self.assertEqual(sorted(seen), list(range(1, 77)))
+
+        group_select.select_option(label="All workstreams")
+        search = roadmap.get_by_role("textbox", name="Search the 76 implementation tasks")
+        search.fill("Approval of all 16 production release controls")
+        expect(tasks).to_have_count(1)
+        listing.get_by_role("button", name=re.compile(r"^76 Approval")).click()
+        expect(roadmap.get_by_text("TASK 76 / 76", exact=True)).to_be_visible()
+        expect(roadmap.get_by_role("heading", name="Approval of all 16 production release controls")).to_be_visible()
+        expect(roadmap.get_by_text("No production verification", exact=True)).to_be_visible()
+        search.fill("__no_roadmap_match__")
+        expect(tasks).to_have_count(0)
+        expect(listing.get_by_text("No matching tasks. Clear or change the filters.", exact=True)).to_be_visible()
+        search.fill("")
+        expect(tasks).to_have_count(76)
 
     def test_04_ux_enhancement_navigation_and_keyboard_command(self):
         page = self.open("experience")

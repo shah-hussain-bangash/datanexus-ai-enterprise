@@ -23,6 +23,28 @@ An analyst should be able to explain how a reported metric was produced, which r
 - Hosted source branch `deploy/render-demo` was [`477c43f`](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/477c43f1a31f478a5cc32b3e86a5fd49dad296cf). [PR #42](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/42) contains a separate Render release candidate. The live check on 7 December verified the public sign-in and Studio route. The running deploy's Git SHA was not exposed by that check.
 - The [Unified setup](../dashboards/powerbi/README.md) explains the recommended editable report and the source-reading companion. The [5 December Desktop test](12-production-operations/p0-p1-local-verification.md#power-bi-desktop-selector-check) exercised the Interactive selector.
 
+## Hosted catalogue and roadmap checks
+
+On 7 December 2026, a fresh browser session launched the
+[public demo](https://datanexus-demo.onrender.com/sign-in) and opened the
+[capability catalogue](https://datanexus-demo.onrender.com/workspaces?domain=mobility&view=capabilities)
+and [implementation roadmap](https://datanexus-demo.onrender.com/workspaces?domain=mobility&view=implementation).
+All 72 capability details opened across eight workstreams. Each displayed six
+disabled acceptance criteria and pending independent verification. Ten roadmap
+workstream filters accounted for 76 distinct tasks. An exact search returned
+the expected task, a no-match search showed the empty state, and clearing the
+filters restored all 76 tasks. The hosted build's Git SHA was unavailable
+from this browser run.
+
+The [browser acceptance suite](../tests/browser/test_dashboard_acceptance.py)
+covers these navigation and filter checks against a local Portal instance.
+Both focused Chromium tests passed against an isolated local Portal. They
+verify the interface and its acceptance labels.
+
+```powershell
+python -B -m unittest discover -s tests/browser -p test_dashboard_acceptance.py -k test_02 -k test_03 -v
+```
+
 ## Reproduce the taxi workflow
 
 Use a clean local checkout with Python, PyArrow, and the dependencies in `apps/api/requirements.txt` plus `httpx`. Keep all data in ignored storage. Download once from TLC if the matching Parquet and acquisition manifest are absent. Confirm the [source register](04-data-architecture/source-register.md) before any external sharing.
