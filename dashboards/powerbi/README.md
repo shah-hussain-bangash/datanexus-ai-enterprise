@@ -39,9 +39,12 @@ before sharing a populated report or export.
 ## Try the dashboard with fictional data
 
 To try the demo without cloning the repository or installing Python, open the
-[demo ZIP](demo/DataNexus_PowerBI_Synthetic_Demo.zip) and select **Download raw
-file**. Extract it to a short folder path and follow `START_HERE.txt`. The
-archive contains the editable report, its semantic model and the fictional data.
+[standalone demo ZIP](demo/DataNexus_PowerBI_Synthetic_Demo.zip) and select
+**Download raw file**. Extract it to a short folder path and open
+`DataNexus_Synthetic_Standalone.pbip` in Power BI Desktop. The fictional data
+is embedded in the model. Choose **Home → Refresh** if prompted. There is no
+folder parameter, separate data file, or sign-in. See `START_HERE.txt` for a
+filter check you can repeat.
 
 To generate the fictional data from the repository root, run this command. It
 uses Python's standard library and creates fictional rows for all nine
