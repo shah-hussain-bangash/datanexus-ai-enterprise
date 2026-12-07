@@ -1,0 +1,85 @@
+/// Official Open NY January 2024 historical observations; local NYC time; modes kept separate; no taxi-zone join; no live connection.
+table MTAStationHourly
+
+	measure 'Historical MTA Entries' = SUM(MTAStationHourly[ridership])
+		formatString: #,0
+		displayFolder: Historical MTA
+
+	measure 'Historical MTA Transfers (Included)' = SUM(MTAStationHourly[transfers])
+		formatString: #,0
+		displayFolder: Historical MTA
+
+	measure 'Historical MTA Station Complexes' = DISTINCTCOUNT(MTAStationHourly[station_key])
+		formatString: #,0
+		displayFolder: Historical MTA
+
+	column transit_timestamp
+		dataType: dateTime
+		formatString: dd MMM yyyy HH:mm
+		summarizeBy: none
+		sourceColumn: transit_timestamp
+
+	column station_complex_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: station_complex_id
+
+	column station_complex
+		dataType: string
+		summarizeBy: none
+		sourceColumn: station_complex
+
+	column borough
+		dataType: string
+		summarizeBy: none
+		sourceColumn: borough
+
+	column transit_mode
+		dataType: string
+		summarizeBy: none
+		sourceColumn: transit_mode
+
+	column ridership
+		dataType: double
+		summarizeBy: none
+		sourceColumn: ridership
+
+	column transfers
+		dataType: double
+		summarizeBy: none
+		sourceColumn: transfers
+
+	column source_rows
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: source_rows
+
+	column station_key
+		dataType: string
+		summarizeBy: none
+		sourceColumn: station_key
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		summarizeBy: none
+		sourceColumn: date
+
+	column hour
+		dataType: int64
+		summarizeBy: none
+		sourceColumn: hour
+
+	partition MTAStationHourly = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[mta_station_hourly],
+				    Rows = Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"transit_timestamp",type datetime},{"station_complex_id",type text},{"station_complex",type text},{"borough",type text},{"transit_mode",type text},{"ridership",type number},{"transfers",type number},{"source_rows",Int64.Type}}),
+				    Key = Table.AddColumn(Typed, "station_key", each [transit_mode] & ":" & [station_complex_id], type text),
+				    LocalDate = Table.AddColumn(Key, "date", each Date.From([transit_timestamp]), type date),
+				    LocalHour = Table.AddColumn(LocalDate, "hour", each Time.Hour(DateTime.Time([transit_timestamp])), Int64.Type)
+				in
+				    LocalHour

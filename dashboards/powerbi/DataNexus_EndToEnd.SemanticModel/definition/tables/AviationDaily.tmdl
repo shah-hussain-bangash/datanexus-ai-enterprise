@@ -1,0 +1,35 @@
+table AviationDaily
+	lineageTag: 6eef3a6a-8adf-4073-a42d-919dc31e0277
+
+	measure 'Local Aviation Events' = SUM(AviationDaily[events])
+		formatString: #,0
+		lineageTag: 52bad645-4601-4e6a-9b2b-07b2d735d843
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: 7e86ce06-762c-4e5d-a4da-08b12aec68c2
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column events
+		dataType: int64
+		lineageTag: d72e81be-6f6d-49bc-8fd3-79bd46bc1f6e
+		summarizeBy: sum
+		sourceColumn: events
+
+	partition AviationDaily = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[aviation_daily],
+				    Template = #table(type table [date = date, events = Int64.Type], {}),
+				    Rows = if List.Count(Raw) = 0 then Template else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"date",type date},{"events",Int64.Type}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

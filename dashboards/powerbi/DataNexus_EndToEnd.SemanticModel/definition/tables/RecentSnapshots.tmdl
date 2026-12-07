@@ -1,0 +1,36 @@
+table RecentSnapshots
+	lineageTag: ff94439a-519d-4601-8e8f-72f7b557b3db
+
+	column Domain
+		dataType: string
+		lineageTag: e40c6c4f-d87c-426f-8957-dd8025e47111
+		summarizeBy: none
+		sourceColumn: Domain
+
+	column Reading
+		dataType: string
+		lineageTag: f632fbed-b663-44f6-91c1-9c0d03be05ba
+		summarizeBy: none
+		sourceColumn: Reading
+
+	column 'Source UTC'
+		dataType: string
+		lineageTag: c517efbe-aa48-4e3e-8b57-85ab9259f0b9
+		summarizeBy: none
+		sourceColumn: Source UTC
+
+	column Status
+		dataType: string
+		lineageTag: 96257dd7-ad64-4298-8879-1acc42b56883
+		summarizeBy: none
+		sourceColumn: Status
+
+	partition RecentSnapshots = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Record.FieldOrDefault(Inventory, "recent_snapshots", {}),
+				    Rows = Table.FromRecords(Raw, type table [Domain=text, Reading=nullable text, #"Source UTC"=nullable text, Status=text])
+				in
+				    Rows
