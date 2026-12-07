@@ -1,7 +1,7 @@
 """Dashboard-only, data-free Power BI project sync to the DataNexus GitHub repo."""
 import argparse,hashlib,json,os,re,shutil,subprocess,sys,time
 from datetime import datetime,timezone
-from pathlib import Path
+from pathlib import Path,PurePosixPath
 
 URL='https://github.com/shah-hussain-bangash/DataNexus-AI-Enterprise.git'
 PREFIX='dashboards/powerbi'
@@ -129,7 +129,33 @@ def status(state_dir,**values):
     d={'checked_utc':datetime.now(timezone.utc).isoformat(),'process_id':os.getpid(),**values}
     (state_dir/'sync-status.json').write_text(json.dumps(d,indent=2)+'\n',encoding='utf-8')
 
+def is_project_file(relative):
+    path=PurePosixPath(relative)
+    if '..' in path.parts or path.is_absolute() or '\\' in relative:
+        return False
+    return relative==NAME+'.pbip' or (
+        len(path.parts)>1 and path.parts[0] in (NAME+'.Report',NAME+'.SemanticModel')
+        and not any(part in IGNORED for part in path.parts)
+        and (path.suffix in ('.json','.tmdl','.pbir','.pbism') or path.name=='.platform')
+    )
+
+def project_files(files):
+    return {path:text for path,text in files.items() if is_project_file(path)}
+
+def verify_changes(changes):
+    fields=changes.rstrip('\0').split('\0') if changes else []
+    if len(fields)%2 or any(
+        action not in ('A','M') or not path.startswith(PREFIX+'/')
+        or not is_project_file(path[len(PREFIX)+1:])
+        for action,path in zip(fields[::2],fields[1::2])
+    ):
+        raise ValueError('Sync can only add or update Unified project files')
+
 def sync(files,state):
+    files=project_files(files)
+    required={NAME+'.pbip',NAME+'.Report/definition.pbir',NAME+'.SemanticModel/definition.pbism',
+              NAME+'.SemanticModel/definition/model.tmdl'}
+    if not required<=files.keys():raise ValueError('Incomplete Unified project save')
     checkout=state/'checkout'
     if not (checkout/'.git').is_dir():
         state.mkdir(parents=True,exist_ok=True)
@@ -138,9 +164,15 @@ def sync(files,state):
     if git(checkout,'branch','--show-current')!='main':raise ValueError('Unexpected sync branch')
     # Only this helper writes the isolated checkout. Never touch the main user checkout.
     git(checkout,'fetch','origin','main')
+    if git(checkout,'diff','--cached','--name-only','-z'):
+        raise ValueError('Review staged changes in the sync checkout before retrying')
     # Retry a previously rejected ordinary push before creating another commit.
     ahead=int(git(checkout,'rev-list','--count','origin/main..HEAD'))
     if ahead:
+        if git(checkout,'rev-list','--merges','origin/main..HEAD'):
+            raise ValueError('Review pending merge commits in the sync checkout')
+        for commit in git(checkout,'rev-list','origin/main..HEAD').splitlines():
+            verify_changes(git(checkout,'diff','--name-status','--no-renames','-z',commit+'^',commit))
         behind=int(git(checkout,'rev-list','--count','HEAD..origin/main'))
         if behind:
             try:git(checkout,'rebase','origin/main')
@@ -152,21 +184,21 @@ def sync(files,state):
     git(checkout,'merge','--ff-only','origin/main')
     target=(checkout/PREFIX).resolve()
     if not target.is_relative_to(checkout.resolve()):raise ValueError('Invalid dashboard destination')
-    tracked=git(checkout,'ls-files','--',PREFIX).splitlines()
-    expected={PREFIX+'/'+p for p in files}
-    for rel in tracked:
-        path=(checkout/rel).resolve()
-        if rel not in expected:
-            if not path.is_relative_to(target):raise ValueError('Deletion outside dashboard scope')
-            if path.exists():path.unlink()
+    for path in git(checkout,'ls-files','-z','--',PREFIX).split('\0'):
+        rel=path[len(PREFIX)+1:]
+        if is_project_file(rel) and rel not in files:
+            raise ValueError('Review missing Unified project file before syncing: '+rel)
     for rel,text in files.items():
-        path=(target/rel).resolve()
-        if not path.is_relative_to(target):raise ValueError('Invalid project path')
+        path=target/rel
+        if path.resolve()!=path or not path.is_relative_to(target):
+            raise ValueError('Invalid project path')
         path.parent.mkdir(parents=True,exist_ok=True)
         if not path.exists() or path.read_text(encoding='utf-8')!=text:path.write_text(text,encoding='utf-8')
-    git(checkout,'add','--',PREFIX)
-    staged=git(checkout,'diff','--cached','--name-only').splitlines()
-    if any(not p.startswith(PREFIX+'/') for p in staged):raise ValueError('Staging scope exceeded')
+    paths=[PREFIX+'/'+rel for rel in files]
+    for index in range(0,len(paths),32):
+        git(checkout,'add','--',*paths[index:index+32])
+    staged=git(checkout,'diff','--cached','--name-status','--no-renames','-z')
+    verify_changes(staged)
     if staged:
         # Reuse the user's existing commit identity; do not store credentials.
         git(checkout,'commit','-m','feat(powerbi): sync saved dashboard project')
@@ -212,7 +244,7 @@ def main():
     seen=None;uploaded=None;quiet=time.monotonic();retry=0
     while not (state/'stop.request').exists():
         try:
-            files=prepare(source);current=digest(files)
+            files=prepare(source);current=digest(project_files(files))
             if current!=seen:seen=current;quiet=time.monotonic()
             if current!=uploaded and time.monotonic()-quiet>=12 and time.monotonic()>=retry:
                 sync(files,state);uploaded=current
