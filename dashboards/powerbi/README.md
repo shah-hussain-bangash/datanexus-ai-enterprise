@@ -38,7 +38,12 @@ before sharing a populated report or export.
 
 ## Try the dashboard with fictional data
 
-From the repository root, generate an isolated demo import. This command
+To try the demo without cloning the repository or installing Python, open the
+[demo ZIP](demo/DataNexus_PowerBI_Synthetic_Demo.zip) and select **Download raw
+file**. Extract it to a short folder path and follow `START_HERE.txt`. The
+archive contains the editable report, its semantic model and the fictional data.
+
+To generate the fictional data from the repository root, run this command. It
 uses Python's standard library and creates fictional rows for all nine
 dataset selections across the eight domains.
 
