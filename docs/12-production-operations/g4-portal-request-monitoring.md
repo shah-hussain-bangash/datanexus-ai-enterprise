@@ -46,3 +46,12 @@ were invalid or could not be compared. Exit code 0 means no alert threshold
 was reached. Check the JSON status for `insufficient_traffic` when no route had
 enough requests. This command runs once and prints JSON. Alert delivery and
 scheduling remain separate deployment steps.
+
+## Local incident drill recorded December 7, 2026
+
+The Portal integration test signs in with a temporary operator account and reads
+the authenticated metrics endpoint before and after each interval. Four
+successful requests produced no alert. Four requests to the same test route
+then returned HTTP 503 after a deliberate 300 ms delay. The evaluator detected
+all four server errors and all four responses over 250 ms, and raised both alerts.
+The failing route exists only in the test app.

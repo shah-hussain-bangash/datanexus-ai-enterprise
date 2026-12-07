@@ -5,13 +5,17 @@ import secrets
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
+from time import sleep
 import unittest
 from unittest.mock import patch
+
+from scripts.check_portal_request_alerts import evaluate
 
 
 @unittest.skipUnless(all(util.find_spec(name) for name in ("fastapi", "httpx", "jwt")), "requires FastAPI and httpx")
 class PortalRequestMetricsTests(unittest.TestCase):
     def test_admin_snapshot_uses_route_templates_and_excludes_scrapes(self):
+        from fastapi import Response
         from fastapi.testclient import TestClient
 
         api = Path(__file__).resolve().parents[1] / "apps" / "api"
@@ -29,6 +33,15 @@ class PortalRequestMetricsTests(unittest.TestCase):
         @portal.app.get("/fixture/items/{request_id}")
         def item(request_id: str):
             return {"item": request_id}
+
+        fault_enabled = False
+
+        @portal.app.get("/fixture/incident")
+        def incident():
+            if fault_enabled:
+                sleep(0.3)
+                return Response(status_code=503)
+            return {"status": "ok"}
 
         username = f"operator_{secrets.token_hex(8)}"
         password = secrets.token_hex(24)
@@ -77,3 +90,24 @@ class PortalRequestMetricsTests(unittest.TestCase):
             self.assertEqual(later["routes"], routes)
             self.assertEqual(later["process_instance_id"], response.json()["process_instance_id"])
             self.assertEqual(later["snapshot_sequence"], response.json()["snapshot_sequence"] + 1)
+
+            thresholds = {"min_requests": 4, "error_percent": 25, "slow_percent": 25,
+                          "slow_over_ms": 250}
+            fixture_path = "/fixture/incident"
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                healthy = list(pool.map(client.get, [fixture_path] * 4))
+                self.assertEqual([result.status_code for result in healthy], [200] * 4)
+                healthy_snapshot = client.get(METRICS_PATH, headers=headers).json()
+                self.assertEqual(evaluate(later, healthy_snapshot, **thresholds)["status"], "no_alert")
+
+                fault_enabled = True
+                failed = list(pool.map(client.get, [fixture_path] * 4))
+                self.assertEqual([result.status_code for result in failed], [503] * 4)
+                fault_snapshot = client.get(METRICS_PATH, headers=headers).json()
+
+            result = evaluate(healthy_snapshot, fault_snapshot, **thresholds)
+            self.assertEqual(result["status"], "alert")
+            self.assertEqual(result["routes"][fixture_path], {
+                "status": "alert", "requests": 4, "http_5xx": 4, "slow_requests": 4,
+                "alerts": ["http_5xx_rate", "slow_request_rate"],
+            })
