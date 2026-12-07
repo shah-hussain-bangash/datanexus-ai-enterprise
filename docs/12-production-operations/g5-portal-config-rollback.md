@@ -77,3 +77,16 @@ in all three phases. The configured event count was one before the failure,
 unavailable during the candidate phase, and one again after 1.479
 seconds. The session cookie was reused, and the test containers and bridge
 network were removed. This exercise used local HTTP and synthetic data.
+
+### Restore the event database from backup
+
+The web drill now takes a SQLite backup before the configuration change and
+restores it into a fresh directory. It runs SQLite's integrity check on the
+backup and restored copy, mounts the restored copy read-only, and compares
+the source backup checksum after recovery. The same signed-in Portal session
+must retrieve the original event for its tenant through the event list.
+
+In the December 7, 2026 storage drill, the backup checksum matched and the
+restored Portal returned one event for the signed-in tenant. Recovery took
+1.498 seconds from detecting unavailable data to verifying data and identity
+through the web entry point. This drill uses synthetic SQLite data.

@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import closing, contextmanager
+from hashlib import sha256
 from http.cookiejar import CookieJar
 from ipaddress import IPv4Network
 import json
@@ -49,6 +50,7 @@ def running_container(image, network, settings, *options):
 
 
 def seed_events(directory):
+    directory.mkdir()
     with closing(sqlite3.connect(directory / "aviation.sqlite3")) as connection:
         connection.execute("""CREATE TABLE events (
             event_id TEXT PRIMARY KEY, source_time TEXT, tenant_id TEXT,
@@ -59,6 +61,15 @@ def seed_events(directory):
             ("outside", "2026-01-01T00:00:00Z", "other", "other", 1.0, 1.0, "{}"),
         ])
         connection.commit()
+
+
+def copy_database(source, destination):
+    destination.parent.mkdir(exist_ok=True)
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
+        with closing(sqlite3.connect(destination)) as copied:
+            original.backup(copied)
+            if copied.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise RuntimeError("The copied event database failed its integrity check")
 
 
 def api_container(image, network, settings, directory):
@@ -116,8 +127,14 @@ def web_probe(opener, origin, *, configured):
         raise RuntimeError("The overview did not match the expected data state")
     if overview["workspace"]["tenant_id"] != TENANT:
         raise RuntimeError("The overview returned an unexpected tenant")
-    return {"identity_status": 200, "overview_status": 200,
-            "events_configured": configured, "tenant_events": expected_total}
+    result = {"identity_status": 200, "overview_status": 200,
+              "events_configured": configured, "tenant_events": expected_total}
+    if configured:
+        events = wait_for(opener, origin, "/api/portal/events", 200)["events"]
+        if [(row["event_id"], row["tenant_id"]) for row in events] != [("local", TENANT)]:
+            raise RuntimeError("The event list did not match the tenant fixture")
+        result["tenant_event_verified"] = True
+    return result
 
 
 def rehearse(web_image, api_image, *, subnet=None):
@@ -131,9 +148,16 @@ def rehearse(web_image, api_image, *, subnet=None):
     web_env = {"API_INTERNAL_URL": "http://api:8000", "DATANEXUS_PUBLIC_ORIGIN": origin}
 
     with TemporaryDirectory(prefix="datanexus-web-rollback-") as directory, bridge_network(subnet) as network:
-        seed_events(Path(directory))
+        root = Path(directory)
+        live = root / "live"
+        restored_data = root / "restored"
+        database = "aviation.sqlite3"
+        backup = root / "backup" / database
+        seed_events(live)
+        copy_database(live / database, backup)
+        backup_checksum = sha256(backup.read_bytes()).digest()
         with running_container(web_image, network, web_env, "--publish", f"127.0.0.1:{port}:3000"):
-            with api_container(api_image, network, good, directory) as api:
+            with api_container(api_image, network, good, live) as api:
                 if docker("port", api):
                     raise RuntimeError("The API should have no host port bindings")
                 wait_for(opener, origin, "/api/auth/me", 401)
@@ -147,17 +171,20 @@ def rehearse(web_image, api_image, *, subnet=None):
                     raise RuntimeError("The web portal did not issue a session cookie")
                 baseline = web_probe(opener, origin, configured=True)
 
-            with api_container(api_image, network, candidate, directory):
+            with api_container(api_image, network, candidate, live):
                 rejected = web_probe(opener, origin, configured=False)
                 started = monotonic()
 
-            with api_container(api_image, network, good, directory):
+            copy_database(backup, restored_data / database)
+            with api_container(api_image, network, good, restored_data):
                 restored = web_probe(opener, origin, configured=True)
                 elapsed = monotonic() - started
                 current_session = next((cookie.value for cookie in cookies
                                         if cookie.name == "datanexus_session"), None)
                 if current_session != original_session:
                     raise RuntimeError("The session cookie changed during rollback")
+            if sha256(backup.read_bytes()).digest() != backup_checksum:
+                raise RuntimeError("The recovery drill changed the source backup")
 
     return {
         "scope": "local_docker_nextjs_entry_point",
@@ -168,6 +195,8 @@ def rehearse(web_image, api_image, *, subnet=None):
         "rejected_candidate": rejected,
         "restored": restored,
         "session_reused_after_rollback": True,
+        "backup_restored_to_separate_directory": True,
+        "restored_database_integrity_verified": True,
         "seconds_from_rejection_to_verified_recovery": round(elapsed, 3),
     }
 
@@ -182,7 +211,7 @@ def main():
         result = rehearse(args.web_image_id, args.api_image_id, subnet=args.subnet)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f"Docker {exc.cmd[1]} failed (exit {exc.returncode}).\n")
-    except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
         parser.exit(1, f"Web rollback rehearsal failed: {exc}\n")
     print(json.dumps(result, indent=2))
 
