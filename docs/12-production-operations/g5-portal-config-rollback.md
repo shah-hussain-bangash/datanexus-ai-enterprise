@@ -135,3 +135,9 @@ client cookie was cleared. The drill then starts a fresh API container with
 the same session store. On December 7, 2026, the original test session
 returned HTTP 401 for both identity and the tenant event list after that
 replacement. This checks the local single-host revocation store.
+
+The drill also backs up the session store after sign-out and restores it into
+a separate directory. It verifies SQLite integrity and checks that the backup
+checksum stays unchanged. In the December 7, 2026 HTTPS run, the restored
+store still rejected the signed-out session. A fresh sign-in could read the
+expected tenant event.

@@ -72,7 +72,7 @@ def copy_database(source, destination):
         with closing(sqlite3.connect(destination)) as copied:
             original.backup(copied)
             if copied.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise RuntimeError("The copied event database failed its integrity check")
+                raise RuntimeError("The copied SQLite database failed its integrity check")
 
 
 def api_container(image, network, settings, directory, sessions):
@@ -117,6 +117,14 @@ def session_cookie(cookies):
     return next((cookie for cookie in cookies if cookie.name == "datanexus_session"), None)
 
 
+def verify_revocation(opener, origin, cookies, revoked_cookie):
+    cookies.set_cookie(copy(revoked_cookie))
+    denied = wait_for(opener, origin, "/api/auth/me", 401)
+    if denied != {"detail": "Session ended"}:
+        raise RuntimeError("The replacement API did not retain the session revocation")
+    wait_for(opener, origin, "/api/portal/events", 401)
+
+
 def fetch(opener, origin, path, payload=None):
     headers = {}
     body = None
@@ -145,6 +153,17 @@ def wait_for(opener, origin, path, wanted, payload=None):
             pass
         sleep(0.3)
     raise RuntimeError(f"{path} did not become available")
+
+
+def web_sign_in(opener, origin, cookies, password):
+    login = wait_for(opener, origin, "/api/auth/login", 200,
+                     {"username": USERNAME, "password": password})
+    if login != {"ok": True}:
+        raise RuntimeError("Unexpected web sign-in response")
+    session = session_cookie(cookies)
+    if session is None or not session.value:
+        raise RuntimeError("The web Portal did not issue a session cookie")
+    return session
 
 
 def web_probe(opener, origin, *, configured):
@@ -215,13 +234,7 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
                 if docker("port", api):
                     raise RuntimeError("The API should have no host port bindings")
                 wait_for(opener, origin, "/api/auth/me", 401)
-                login = wait_for(opener, origin, "/api/auth/login", 200,
-                                 {"username": USERNAME, "password": password})
-                if login != {"ok": True}:
-                    raise RuntimeError("Unexpected web sign-in response")
-                original_session = session_cookie(cookies)
-                if original_session is None or not original_session.value:
-                    raise RuntimeError("The web portal did not issue a session cookie")
+                original_session = web_sign_in(opener, origin, cookies, password)
                 if tls and not (
                     original_session.secure and original_session.has_nonstandard_attr("HttpOnly")
                     and str(original_session.get_nonstandard_attr("SameSite")).lower() == "strict"
@@ -246,11 +259,23 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
                     raise RuntimeError("The web Portal did not clear the signed-out session")
 
             with api_container(api_image, network, good, restored_data, sessions):
-                cookies.set_cookie(revoked_cookie)
-                denied = wait_for(opener, origin, "/api/auth/me", 401)
-                if denied != {"detail": "Session ended"}:
-                    raise RuntimeError("The replacement API did not retain the session revocation")
-                wait_for(opener, origin, "/api/portal/events", 401)
+                verify_revocation(opener, origin, cookies, revoked_cookie)
+
+            session_database = "sessions.sqlite3"
+            session_backup = root / "backup" / session_database
+            recovered_sessions = root / "restored-sessions"
+            copy_database(sessions / session_database, session_backup)
+            session_backup_checksum = sha256(session_backup.read_bytes()).digest()
+            copy_database(session_backup, recovered_sessions / session_database)
+            with api_container(api_image, network, good, restored_data, recovered_sessions):
+                verify_revocation(opener, origin, cookies, revoked_cookie)
+                fresh_session = web_sign_in(opener, origin, cookies, password)
+                if fresh_session.value == revoked_cookie.value:
+                    raise RuntimeError("The new sign-in reused the revoked session")
+                web_probe(opener, origin, configured=True)
+            if sha256(session_backup.read_bytes()).digest() != session_backup_checksum:
+                raise RuntimeError("The recovery drill changed the session database backup")
+
             if sha256(backup.read_bytes()).digest() != backup_checksum:
                 raise RuntimeError("The recovery drill changed the source backup")
 
@@ -264,6 +289,8 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
         "restored": restored,
         "session_reused_after_rollback": True,
         "signed_out_session_stayed_revoked_after_replacement": True,
+        "signed_out_session_stayed_revoked_after_session_backup_restore": True,
+        "fresh_sign_in_verified_after_session_backup_restore": True,
         "backup_restored_to_separate_directory": True,
         "restored_database_integrity_verified": True,
         "https_verified": tls,
