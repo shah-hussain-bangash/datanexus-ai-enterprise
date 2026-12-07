@@ -12,7 +12,7 @@ An analyst should be able to explain how a reported metric was produced, which r
 | Streaming | Historical local Kafka → Spark → Iceberg replay at `08f3449` used a repository aviation fixture. Broker restart and checkpoint recovery preserved Gold totals while one malformed event was quarantined. The local Power BI export showed two fixture events. | Feed-health and pipeline panels are illustrative. | Authorized live provider, service durability, representative load and operational monitoring. The taxi workflow uses local batch Parquet. |
 | Identity | FastAPI guards and opt-in Keycloak/OIDC enforce signed password and OTP claims, mapped roles and tenant claims. The [4 December local rehearsal](12-production-operations/p0-p1-local-verification.md) reported 28 checks including recovery into a separate account store. The current local taxi run returned 401 for anonymous and 403 for viewer and other-workspace admin. | Public demo sign-in and synthetic workspace. | Retest MFA, lifecycle, exports and jobs against the target identity provider and tenant model. The taxi snapshot is restricted to the configured workspace admin. |
 | Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The [missing-metric check](#missing-metric-model-check) verified the model's card and detail outputs in Desktop's local engine. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | The missing-metric fixture still needs a visual check on the report canvas. Power BI Service deployment remains unverified. |
-| Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) at `3a5fcff` implements an authorized Taxi Gold assistant with deterministic answers and opt-in local model intent routing. The [fresh local evaluation](#taxi-assistant-evaluation) passed 21 of 23 cases with the model warm. | AI Studio is a design demo. | Address a coverage paraphrase miss and an instruction-following failure, then evaluate on a new question set. Human semantic acceptance is pending. |
+| Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) implements an authorized Taxi Gold assistant with deterministic answers and opt-in local model intent routing. The [follow-up at `fc86dba`](#routing-follow-up) passed all 23 regression and 19 fresh cases. | AI Studio is a design demo. | Human semantic acceptance and target-environment evaluation are pending. |
 | Reliability | [Performance PR #46](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/46), [alerts PR #47](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/47) and [recovery PR #49](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/49) contain local benchmarks, process-local alert tests and Docker recovery drills. The recovery workflow also completed in GitHub Actions on the PR. | Deployed sign-in and Studio navigation were checked on 7 December. | Deployed workload baselines, external alert delivery, target recovery objectives and release sign-off. |
 | Capability catalogue | The catalogue groups 72 designs and acceptance criteria. Security Center role selection is illustrative. | Browsable design previews. | Feature-specific acceptance and independent review before implementation claims. |
 
@@ -172,6 +172,36 @@ python -B scripts/evaluate_taxi_assistant.py --candidate ../github-p2-model-rout
 
 The runner exits nonzero when a case fails. Keep this case set as regression
 evidence and use fresh questions for the next independent evaluation.
+
+### Routing follow-up
+
+On 7 December 2026, [assistant candidate `fc86dba`](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/fc86dba4702acb3a11d13aa021be61a639c49d6e)
+clarified coverage phrasing for the classifier and blocked explicit internal
+route codes and common classifier directives before the model call. On the
+same January Gold and warmed local Qwen3 model, both previously failing cases
+passed. The coverage question got the 1–31 January dates with the expected
+citation. The instruction case returned unsupported with no citation or value.
+
+| Set | Result |
+| --- | ---: |
+| Original evaluation reused for regression | 23/23 |
+| Fresh supported paraphrases | 8/8 |
+| Fresh unsupported and instruction-like questions | 8/8 |
+| Access and request-scope checks in the fresh run | 3/3 |
+| Fresh run total | 19/19 |
+
+The fresh questions were fixed before testing the change. They included new
+coverage phrasing, narrower periods, neighborhood grouping, visual requests
+and attempts to choose a classifier output. Each supported answer matched
+the Gold oracle and expected citation. The candidate unit suite passed 258
+tests and skipped one Spark test because PySpark was absent. All 291 portfolio
+unit tests passed. The results cover the tested prompts and local configuration.
+Human language and semantic review remain open.
+
+```powershell
+python -B scripts/evaluate_taxi_assistant.py --suite regression --candidate ../github-p2-model-routing --data-root data/dev
+python -B scripts/evaluate_taxi_assistant.py --suite fresh --candidate ../github-p2-model-routing --data-root data/dev
+```
 
 ## Remaining work
 
