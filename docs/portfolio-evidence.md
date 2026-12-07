@@ -11,7 +11,7 @@ An analyst should be able to explain how a reported metric was produced, which r
 | NYC TLC data | January 2024 Parquet, manifest digest, full-row validation, quarantine, Silver and Gold Parquet, authenticated preview and reconciled Desktop export. See the run below. | Synthetic examples. Local Taxi Gold is not the Render data source. | Provider reuse review, rule and refund-policy review, governed persistence and a new reporting period. |
 | Streaming | Historical local Kafka → Spark → Iceberg replay at `08f3449` used a repository aviation fixture. Broker restart and checkpoint recovery preserved Gold totals while one malformed event was quarantined. The local Power BI export showed two fixture events. | Feed-health and pipeline panels are illustrative. | Authorized live provider, service durability, representative load and operational monitoring. The taxi workflow uses local batch Parquet. |
 | Identity | FastAPI guards and opt-in Keycloak/OIDC enforce signed password and OTP claims, mapped roles and tenant claims. The [4 December local rehearsal](12-production-operations/p0-p1-local-verification.md) reported 28 checks including recovery into a separate account store. The current local taxi run returned 401 for anonymous and 403 for viewer and other-workspace admin. | Public demo sign-in and synthetic workspace. | Retest MFA, lifecycle, exports and jobs against the target identity provider and tenant model. The taxi snapshot is restricted to the configured workspace admin. |
-| Reporting | Unified Desktop is the primary report. The Interactive report is a separate source coverage and recent readings view. The report model offers nine selections across eight domains. The [5 December Desktop test](12-production-operations/p0-p1-local-verification.md#power-bi-desktop-selector-check) exercised the Interactive selector. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | Recheck Desktop filter interactions and the exact new import on the authoring machine before publishing. Power BI Service deployment remains unverified. |
+| Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | Verify an imported row with missing metric values in Desktop. Power BI Service deployment remains unverified. |
 | Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) at `3a5fcff` implements an authorized, cited Taxi Gold assistant with deterministic answers and opt-in local model intent routing. Eleven focused tests passed on 7 December. Historical PR evidence reports eight API development cases with Qwen3 8B. | AI Studio is a design demo. | Evaluate new held-out questions for citation support, numerical and language quality, prompt injection and permissions. Human semantic acceptance is pending. |
 | Reliability | [Performance PR #46](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/46), [alerts PR #47](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/47) and [recovery PR #49](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/49) contain local benchmarks, process-local alert tests and Docker recovery drills. The recovery workflow also completed in GitHub Actions on the PR. | Deployed sign-in and Studio navigation were checked on 7 December. | Deployed workload baselines, external alert delivery, target recovery objectives and release sign-off. |
 | Capability catalogue | The catalogue groups 72 designs and acceptance criteria. Security Center role selection is illustrative. | Browsable design previews. | Feature-specific acceptance and independent review before implementation claims. |
@@ -21,7 +21,7 @@ An analyst should be able to explain how a reported metric was produced, which r
 - GitHub `main` was [`7d331df`](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/7d331df80f3d64ae5908f1c6aad216e8ed15ea96) during this review. The Power BI sync fix is an open change in [PR #48](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/48).
 - The portfolio branch starts at local integration baseline `ae6b567`. It combines reviewed candidate heads `12b786d` (#45), `51cd2fb` (#46), `ae665cf` (#47), and `699e4db` (#49), including the #48 sync repair. This repository branch is the reproducible source for the portfolio changes.
 - Hosted source branch `deploy/render-demo` was [`477c43f`](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/477c43f1a31f478a5cc32b3e86a5fd49dad296cf). [PR #42](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/42) contains a separate Render release candidate. The live check on 7 December verified the public sign-in and Studio route. The running deploy's Git SHA was not exposed by that check.
-- The two Power BI options serve different local audiences. [Unified setup](../dashboards/powerbi/README.md) explains the nine-option report and the source-reading companion. On 7 December, the existing saved Unified report showed 2.93M trips, USD 80.34M, USD 27.45 average, 10.71M miles and 98.73% rule acceptance for Taxi. The screenshot in the README is historical Desktop evidence. The newly generated import was reconciled separately at the export layer.
+- The [Unified setup](../dashboards/powerbi/README.md) explains the recommended editable report and the source-reading companion. The [5 December Desktop test](12-production-operations/p0-p1-local-verification.md#power-bi-desktop-selector-check) exercised the Interactive selector.
 
 ## Reproduce the taxi workflow
 
@@ -43,7 +43,24 @@ python -B dashboards/powerbi/Update_DataNexus_Unified.py --repo . --output data/
 python -B -m scripts.verify_nyc_tlc_portfolio --data-root data/dev --powerbi-file data/dev/portfolio-preview/DataNexus_Unified_Data.json
 ```
 
-The verifier starts the real FastAPI application in process, signs in with a temporary account, and compares each daily export row to the authorized API. It also checks that anonymous, viewer and other-workspace requests are rejected. For the local Portal UI, use the [historical reporting runbook](12-production-operations/phase-2-3-nyc-tlc-reporting.md). For Desktop, set `PowerBIDataRoot` to the preview folder, select **Home > Refresh**, then choose **NYC Taxi | Jan 2024**.
+The verifier starts the real FastAPI application in process, signs in with a temporary account, and compares each daily export row to the authorized API. It also checks that anonymous, viewer and other-workspace requests are rejected. For the local Portal UI, use the [historical reporting runbook](12-production-operations/phase-2-3-nyc-tlc-reporting.md). For Desktop, keep the PBIP and its report and semantic-model folders together under a short Windows path. Set `PowerBIDataRoot` to the preview folder, select **Home > Refresh**, apply pending query changes if prompted, then choose **NYC Taxi | Jan 2024**.
+
+## Power BI Desktop verification
+
+On 7 December 2026, a clean copy of Unified at `5a34fcc` imported the local
+public-demo export generated at 07:56 UTC. The export contained 248 daily and
+regional rows across nine datasets. Its SHA-256 was
+`2e33fbf0db43fc5b61301b9d7ce49fcfe2f308634ae43fcd5d7ce24581465302`.
+This was an imported snapshot refreshed in Desktop.
+
+| Desktop check | Observed result |
+| --- | --- |
+| Taxi after refresh | Rounded cards displayed 2.93M accepted trips, USD 80.34M in trip totals, USD 27.45 per trip, 10.71M miles and 98.73% rule acceptance. The 1 January row matched the export at 79,700 trips, USD 2,475,384.63 and 351,661.79 miles. |
+| Dataset switch | On the same page, Dubai Synthetic preview showed five fictional sales across two fixture groups, AED 8.00M in sample value and AED 1.60M mean. The quality note explained that completeness applies to the fixture fields. |
+| Region and date filters | Sample area A showed three sales and AED 4.80M. Sample area B showed two sales and AED 3.20M. With all regions selected and the end date set to 1 November 2026, the report showed the three sales and AED 4.80M from that date. |
+| Empty result | Sample area B with the 1 November end date showed dashes in all five cards and an empty detail table. Clearing the region restored the date-filtered results. |
+
+![Power BI Desktop report canvas showing three fictional Dubai sales through 1 November 2026](assets/powerbi/unified-desktop-synthetic-filter.png)
 
 ## Measurements and failure checks
 
@@ -68,7 +85,7 @@ The local candidate ran `python -B -m unittest discover -s tests` on Windows wit
 
 ## Remaining work
 
-- **Local engineering** — check the new import end-to-end in Desktop with date and region filters, empty selections and missing values. Exercise an additional taxi month and add release coverage for its reporting API.
+- **Local engineering** — exercise a partially populated metric row in Desktop. Exercise an additional taxi month and add release coverage for its reporting API.
 - **Provider permissions** — confirm permitted reuse and retention. Keep the Dubai CSV private until its origin and rights are established.
 - **Human review** — review taxi quarantine/refund policy, the AI assistant on a fresh evaluation set, and the portfolio claim wording.
 - **Production environment** — nominate owners and establish staging and release approvals. Verify managed identity, retention, load, alert delivery and recovery against agreed service targets.
