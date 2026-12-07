@@ -101,12 +101,7 @@ def local_image_id(value):
     return docker("image", "inspect", "--format", "{{.Id}}", value)
 
 
-def rehearse(image_id, candidate_image_id=None):
-    image_id = local_image_id(image_id)
-    image_rollback = candidate_image_id is not None
-    candidate_id = local_image_id(candidate_image_id) if image_rollback else image_id
-    if image_rollback and candidate_id == image_id:
-        raise ValueError("Image rollback requires two distinct local images")
+def fixture_credentials(image_id):
     password = secrets.token_hex(24)
     password_hash = docker(
         "run", "--rm", "-i", "--pull=never", "--network=none",
@@ -114,7 +109,7 @@ def rehearse(image_id, candidate_image_id=None):
         "import sys; from auth import hash_password; print(hash_password(sys.stdin.read()))",
         input_text=password,
     )
-    known_good = {
+    return password, {
         "DATANEXUS_ADMIN_USERNAME": USERNAME,
         "DATANEXUS_ADMIN_TENANT": TENANT,
         "DATANEXUS_ADMIN_PASSWORD_HASH": password_hash,
@@ -123,6 +118,15 @@ def rehearse(image_id, candidate_image_id=None):
         "DATANEXUS_SESSION_SECRET": secrets.token_hex(48),
         "DATANEXUS_AUDIT_REQUIRED": "false",
     }
+
+
+def rehearse(image_id, candidate_image_id=None):
+    image_id = local_image_id(image_id)
+    image_rollback = candidate_image_id is not None
+    candidate_id = local_image_id(candidate_image_id) if image_rollback else image_id
+    if image_rollback and candidate_id == image_id:
+        raise ValueError("Image rollback requires two distinct local images")
+    password, known_good = fixture_credentials(image_id)
     candidate = known_good if image_rollback else {**known_good, "DATANEXUS_ADMIN_PASSWORD_HASH": ""}
     with container(image_id, known_good) as port:
         baseline = probe(port, password, check_metrics=image_rollback)

@@ -51,3 +51,29 @@ On December 7, 2026, the local drill built the known-good image from revision
 returned HTTP 200 on both images. Metrics returned HTTP 200, 404, and 200
 across the baseline, candidate, and restoration. Recovery took 1.688 seconds,
 and the rehearsal containers were removed.
+
+## Rollback through the web entry point
+
+Build the Next.js image from `apps/web/Dockerfile` and an API image from
+`apps/api/Dockerfile`. Inspect both images to obtain their immutable IDs.
+Run the drill with a local Docker engine:
+
+```powershell
+python -m scripts.rehearse_portal_web_rollback --web-image-id $web --api-image-id $api
+```
+
+If Docker cannot allocate a bridge subnet from its default pools, pass
+`--subnet` with an unused private IPv4 subnet.
+
+One Next.js container stays available on loopback. The script signs in once
+through the web endpoint, then replaces the API behind it with a configuration
+that points to a missing event database. Session identity stays available.
+The original configuration restores access to the read-only synthetic event
+fixture. The test verifies the correct tenant and compares the retained session
+cookie before and after restoration. The API publishes no host port.
+
+On December 7, 2026, session identity and the overview endpoint returned HTTP 200
+in all three phases. The configured event count was one before the failure,
+unavailable during the candidate phase, and one again after 1.479
+seconds. The session cookie was reused, and the test containers and bridge
+network were removed. This exercise used local HTTP and synthetic data.
