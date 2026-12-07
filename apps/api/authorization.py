@@ -7,7 +7,7 @@ from auth import require_user
 PERMISSIONS = {
     "admin": frozenset({
         "aviation:read", "quality:read", "overview:read", "audit:read",
-        "catalog:read", "readiness:read", "local-evidence:read"
+        "catalog:read", "readiness:read", "local-evidence:read", "operations:read"
     }),
     "viewer": frozenset({"aviation:read", "quality:read", "overview:read", "catalog:read", "readiness:read"}),
 }

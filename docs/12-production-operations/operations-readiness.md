@@ -9,6 +9,8 @@ The [local Portal API read benchmark](g4-portal-read-baseline.md) measures authe
 ## Observability
 OpenTelemetry distributed traces, structured logs with redaction, service metrics, broker lag, data quality, model evaluation and cost dashboards.
 
+The [local Portal API metrics endpoint](g4-portal-request-monitoring.md) reports per-route status and latency counts for an authorized operator.
+
 ## Incident runbooks
 Provider outage/rate limit; stuck consumer group; schema incompatibility; lakehouse sink failure; compromised credential; agent retry storm; data deletion request.
 
