@@ -18,6 +18,9 @@ exit code. The JSON records total throughput, per-route failure counts, and
 nearest-rank p50 and p95 latencies for successful requests. Latency covers the
 ASGI request and response body. JSON validation is included in throughput.
 
+The JSON also includes process CPU time, elapsed time, and the fixture database
+size for a [local resource scenario](g4-portal-cost-baseline.md).
+
 Use the same worker mix and machine when comparing local runs. This baseline
 covers one ASGI process and SQLite. Production acceptance still requires a
 deployed environment, representative data, network and database telemetry,

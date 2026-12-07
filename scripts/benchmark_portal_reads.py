@@ -12,7 +12,7 @@ import secrets
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
-from time import perf_counter
+from time import perf_counter, process_time
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -117,7 +117,9 @@ def run_case(client, workers, requests_per_route, routes=ROUTES):
     requests = routes * requests_per_route
     with ThreadPoolExecutor(max_workers=workers) as pool:
         started = perf_counter()
+        cpu_started = process_time()
         measurements = list(pool.map(lambda route: measure(client, route), requests))
+        cpu_seconds = process_time() - cpu_started
         elapsed = perf_counter() - started
     results = {}
     for index, route in enumerate(routes):
@@ -134,6 +136,8 @@ def run_case(client, workers, requests_per_route, routes=ROUTES):
     return {
         "workers": workers,
         "requests_per_second": round(len(requests) / elapsed, 2),
+        "wall_seconds": round(elapsed, 6),
+        "process_cpu_seconds": round(cpu_seconds, 6),
         "routes": results,
     }
 
@@ -151,14 +155,17 @@ def main():
         parser.error("Choose between 1 and 1000 requests per route.")
     routes = (*ROUTES, QUALITY_ROUTE) if args.include_quality else ROUTES
     with TemporaryDirectory(prefix="datanexus-portal-benchmark-") as temp:
-        with fixture_client(Path(temp)) as client:
+        root = Path(temp)
+        with fixture_client(root) as client:
             if any(measure(client, route)[1] for route in routes):
                 raise SystemExit("Benchmark warm-up failed response validation.")
             cases = [run_case(client, workers, args.requests_per_route, routes) for workers in args.workers]
+            fixture_database_bytes = (root / "aviation.sqlite3").stat().st_size
     failures = sum(route["failures"] for case in cases for route in case["routes"].values())
     print(json.dumps({
         "scope": "in_process_asgi_synthetic_sqlite",
         "seed_events": 2 * EVENTS_PER_TENANT,
+        "fixture_database_bytes": fixture_database_bytes,
         "total_requests": len(cases) * len(routes) * args.requests_per_route,
         "failures": failures,
         "cases": cases,
