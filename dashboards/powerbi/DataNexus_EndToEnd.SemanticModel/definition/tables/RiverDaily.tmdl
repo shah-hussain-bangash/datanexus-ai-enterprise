@@ -1,0 +1,69 @@
+table RiverDaily
+	lineageTag: 26cc7b68-3d4f-4f47-b43b-30662dc8ead5
+
+	measure 'River Daily Observations' = COUNTROWS(RiverDaily)
+		formatString: #,0
+		lineageTag: 0384c6da-1fbd-479f-818a-56ea27b8e4a1
+
+	measure 'Average Discharge CFS' = AVERAGE(RiverDaily[mean_discharge_cfs])
+		formatString: #,0.0
+		lineageTag: f11ab839-400f-4ceb-9154-7f765a7c4234
+
+	measure 'Maximum Discharge CFS' = MAX(RiverDaily[mean_discharge_cfs])
+		formatString: #,0.0
+		lineageTag: 458af4a2-c940-4c0f-b12f-61e4f00174e7
+
+	column station
+		dataType: string
+		lineageTag: 522eb09e-07c3-497c-840c-4c04c19bf036
+		sourceColumn: station
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: 32f33088-f184-4ba6-b479-0e72a1dcc5ee
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+		annotation SummarizationSetBy = Automatic
+
+	column mean_discharge_cfs
+		dataType: double
+		lineageTag: 6e8676e2-f0a9-4406-9ce8-60a9e0b55f10
+		sourceColumn: mean_discharge_cfs
+
+	column parameter_code
+		dataType: string
+		lineageTag: 8781f247-d34b-474a-9ac8-dee5b2b259a0
+		sourceColumn: parameter_code
+
+	column statistic_id
+		dataType: string
+		lineageTag: ebf52865-2a3f-495c-8f75-c4bae7a1a103
+		sourceColumn: statistic_id
+
+	column approval_status
+		dataType: string
+		lineageTag: 12c7cd58-8a1b-4ff8-8811-a4ac7258a7c7
+		sourceColumn: approval_status
+
+	column unit
+		dataType: string
+		lineageTag: d5225d8a-7174-4c32-9bbd-6fa17c89fa9d
+		sourceColumn: unit
+
+	partition RiverDaily = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[river_daily],
+				    Empty = #table(type table [station=text,date=date,mean_discharge_cfs=number,parameter_code=text,statistic_id=text,approval_status=text,unit=text], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"station",type text},{"date",type date},{"mean_discharge_cfs",type number},{"parameter_code",type text},{"statistic_id",type text},{"approval_status",type text},{"unit",type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

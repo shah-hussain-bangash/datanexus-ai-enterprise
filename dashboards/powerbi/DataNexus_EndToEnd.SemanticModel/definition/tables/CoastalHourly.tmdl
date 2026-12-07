@@ -1,0 +1,64 @@
+table CoastalHourly
+	lineageTag: 10aa2128-d99f-4337-a233-84c81a332c78
+
+	measure 'Coastal Hourly Observations' = COUNTROWS(CoastalHourly)
+		formatString: #,0
+		lineageTag: 2172c341-c10b-424e-9869-5e22ef4a196f
+
+	measure 'Mean Water Height Metres' = AVERAGE(CoastalHourly[height_m])
+		formatString: 0.000
+		lineageTag: b63496cd-28b9-470a-9c48-fb7e038cf701
+
+	measure 'Maximum Water Height Metres' = MAX(CoastalHourly[height_m])
+		formatString: 0.000
+		lineageTag: ec53bf81-61e2-46b6-a93c-797535e237ad
+
+	column station
+		dataType: string
+		lineageTag: 6bd7c6c7-ca92-44b0-9c51-f9cda09d3104
+		sourceColumn: station
+
+	column time_utc
+		dataType: string
+		lineageTag: 7b8bb0b5-ef36-4587-97ad-b638fb84d685
+		sourceColumn: time_utc
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: c46cbb5a-db62-43b0-9ece-8d06f1baa3fe
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+		annotation SummarizationSetBy = Automatic
+
+	column height_m
+		dataType: double
+		lineageTag: c0d120ed-851b-4ccd-aa70-1d67f9443d2d
+		sourceColumn: height_m
+
+	column datum
+		dataType: string
+		lineageTag: cb24f4be-2e98-4ebc-986f-f34412e847c3
+		sourceColumn: datum
+
+	column product
+		dataType: string
+		lineageTag: 5dabf432-db68-458a-848e-817e11aa7bf1
+		sourceColumn: product
+
+	partition CoastalHourly = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[coastal_hourly],
+				    Empty = #table(type table [station=text,time_utc=text,date=date,height_m=number,datum=text,product=text], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"station",type text},{"time_utc",type text},{"date",type date},{"height_m",type number},{"datum",type text},{"product",type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

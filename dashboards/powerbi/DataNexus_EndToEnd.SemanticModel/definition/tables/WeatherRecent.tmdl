@@ -1,0 +1,125 @@
+table WeatherRecent
+	lineageTag: bc91ad42-b992-4d47-a570-f7f03439671a
+
+	column station_id
+		dataType: string
+		lineageTag: cec4b5b5-12ed-46fc-adfd-17b02d0eb377
+		summarizeBy: none
+		sourceColumn: station_id
+
+	column station_name
+		dataType: string
+		lineageTag: 0a0538e1-1c39-4e2c-87f0-0b59f5512f99
+		summarizeBy: none
+		sourceColumn: station_name
+
+	column observation_id
+		dataType: string
+		lineageTag: f450796a-1ae0-492d-9615-aa8f050f3690
+		summarizeBy: none
+		sourceColumn: observation_id
+
+	column observed_utc
+		dataType: string
+		lineageTag: c3bb0215-2d8c-4cc0-890e-864223fd29e9
+		summarizeBy: none
+		sourceColumn: observed_utc
+
+	column latitude
+		dataType: double
+		lineageTag: 9897f183-b9e9-451a-933f-9d4dc128cce0
+		summarizeBy: none
+		sourceColumn: latitude
+
+	column longitude
+		dataType: double
+		lineageTag: b52e57fb-6ccb-4316-8a7b-ba6a90d61037
+		summarizeBy: none
+		sourceColumn: longitude
+
+	column description
+		dataType: string
+		lineageTag: 2bf860bf-36bd-4a08-930e-847c6d3f59c4
+		summarizeBy: none
+		sourceColumn: description
+
+	column temperature_c
+		dataType: double
+		lineageTag: 69690e41-1823-43c0-a618-dbf6134b2d7e
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+	column temperature_c_quality
+		dataType: string
+		lineageTag: b512f58f-b8a6-416a-85d3-497ef878e533
+		summarizeBy: none
+		sourceColumn: temperature_c_quality
+
+	column relative_humidity_pct
+		dataType: double
+		lineageTag: db5fba81-d1c3-4771-b023-482efb98c5a8
+		summarizeBy: none
+		sourceColumn: relative_humidity_pct
+
+	column relative_humidity_pct_quality
+		dataType: string
+		lineageTag: 5ff392a6-12c0-46f1-b246-6c161181099e
+		summarizeBy: none
+		sourceColumn: relative_humidity_pct_quality
+
+	column wind_speed_kmh
+		dataType: double
+		lineageTag: 6f4107b4-a489-418f-b215-2e0e95f76b6e
+		summarizeBy: none
+		sourceColumn: wind_speed_kmh
+
+	column wind_speed_kmh_quality
+		dataType: string
+		lineageTag: f35ce10e-518a-40e6-94fa-9e8ba3a69290
+		summarizeBy: none
+		sourceColumn: wind_speed_kmh_quality
+
+	column wind_direction_deg
+		dataType: double
+		lineageTag: c4a741cb-4a43-44f5-acd7-3acbd624f152
+		summarizeBy: none
+		sourceColumn: wind_direction_deg
+
+	column wind_direction_deg_quality
+		dataType: string
+		lineageTag: e0f7217a-9bd7-4ffb-80b8-11a54d6f5400
+		summarizeBy: none
+		sourceColumn: wind_direction_deg_quality
+
+	column pressure_pa
+		dataType: double
+		lineageTag: 1b690268-8e57-40d4-9e86-159a1c8b84cd
+		summarizeBy: none
+		sourceColumn: pressure_pa
+
+	column pressure_pa_quality
+		dataType: string
+		lineageTag: 6cf26561-c240-4680-8ea3-c56cb82da4a2
+		summarizeBy: none
+		sourceColumn: pressure_pa_quality
+
+	column precipitation_hour_mm
+		dataType: double
+		lineageTag: 6c2dcedf-5b6e-4c76-94d9-2a99734315b6
+		summarizeBy: none
+		sourceColumn: precipitation_hour_mm
+
+	column precipitation_hour_mm_quality
+		dataType: string
+		lineageTag: 546d4968-2841-4ebd-a995-70ba4f8ea888
+		summarizeBy: none
+		sourceColumn: precipitation_hour_mm_quality
+
+	partition WeatherRecent = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Rows = Table.FromRecords(Inventory[weather_recent], type table [station_id=text, station_name=text, observation_id=text, observed_utc=text, latitude=nullable number, longitude=nullable number, description=text, temperature_c=nullable number, temperature_c_quality=text, relative_humidity_pct=nullable number, relative_humidity_pct_quality=text, wind_speed_kmh=nullable number, wind_speed_kmh_quality=text, wind_direction_deg=nullable number, wind_direction_deg_quality=text, pressure_pa=nullable number, pressure_pa_quality=text, precipitation_hour_mm=nullable number, precipitation_hour_mm_quality=text])
+				in
+				    Rows

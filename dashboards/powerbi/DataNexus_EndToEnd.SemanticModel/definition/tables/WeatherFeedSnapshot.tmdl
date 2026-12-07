@@ -1,0 +1,59 @@
+table WeatherFeedSnapshot
+	lineageTag: d77f6d43-835b-495e-9805-249c613ee2f2
+
+	column station_id
+		dataType: string
+		lineageTag: 22e25be4-cde7-4918-9ad9-3b0225ab288b
+		summarizeBy: none
+		sourceColumn: station_id
+
+	column observed_utc
+		dataType: string
+		lineageTag: ecd2da92-fb93-4321-806e-4351d7e1667c
+		summarizeBy: none
+		sourceColumn: observed_utc
+
+	column retrieved_at_utc
+		dataType: string
+		lineageTag: 9db564b1-2c58-4ece-9089-d79ebf3449b2
+		summarizeBy: none
+		sourceColumn: retrieved_at_utc
+
+	column exported_at_utc
+		dataType: string
+		lineageTag: ad844bea-e1c6-4981-9c76-b99779715cf4
+		summarizeBy: none
+		sourceColumn: exported_at_utc
+
+	column age_seconds_at_export
+		dataType: int64
+		lineageTag: dce5c158-0a16-4f9c-abc8-267be6933789
+		summarizeBy: none
+		sourceColumn: age_seconds_at_export
+
+	column record_count
+		dataType: int64
+		lineageTag: eaa4ce20-cfbe-48ab-a11a-892856fae37d
+		summarizeBy: none
+		sourceColumn: record_count
+
+	column freshness_at_export
+		dataType: string
+		lineageTag: 77cc6779-72f1-42ed-b3fa-49ea8dee0b46
+		summarizeBy: none
+		sourceColumn: freshness_at_export
+
+	column mode
+		dataType: string
+		lineageTag: 56cc7cea-25c0-4446-9446-d2ec0265ab5d
+		summarizeBy: none
+		sourceColumn: mode
+
+	partition WeatherFeedSnapshot = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Rows = Table.FromRecords(Inventory[weather_recent_snapshot], type table [station_id=text, observed_utc=text, retrieved_at_utc=text, exported_at_utc=text, age_seconds_at_export=Int64.Type, record_count=Int64.Type, freshness_at_export=text, mode=text])
+				in
+				    Rows
