@@ -64,6 +64,11 @@ python -B -m unittest discover -s tests/browser -p test_dashboard_acceptance.py 
 python -B -m unittest discover -s tests
 ```
 
+The [Portal GitHub Actions workflow](../.github/workflows/portal-contract.yml)
+runs Chromium against the production build for Portal and browser-suite
+changes. On a browser failure it saves available screenshots as the
+`portal-browser-failures` artifact for seven days.
+
 ## Reproduce the taxi workflow
 
 Use a clean local checkout with Python, PyArrow, and the dependencies in `apps/api/requirements.txt` plus `httpx`. Keep all data in ignored storage. Download once from TLC if the matching Parquet and acquisition manifest are absent. Confirm the [source register](04-data-architecture/source-register.md) before any external sharing.

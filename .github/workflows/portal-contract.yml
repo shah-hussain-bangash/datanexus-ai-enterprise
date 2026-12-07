@@ -4,6 +4,7 @@ on:
     paths:
       - 'apps/**'
       - 'docker-compose.portal*.yml'
+      - 'tests/browser/**'
       - 'tests/test_portal*.py'
       - 'tests/test_nyc_tlc_reporting.py'
       - '.github/workflows/portal-contract.yml'
@@ -11,6 +12,7 @@ on:
     paths:
       - 'apps/**'
       - 'docker-compose.portal*.yml'
+      - 'tests/browser/**'
       - 'tests/test_portal*.py'
       - 'tests/test_nyc_tlc_reporting.py'
       - '.github/workflows/portal-contract.yml'
@@ -29,6 +31,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
   portal-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: apps/web
@@ -47,3 +50,37 @@ jobs:
         run: npm run lint
       - name: Build production portal
         run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.65.2
+          python -m playwright install --with-deps chromium
+      - name: Run browser acceptance against the production build
+        working-directory: ${{ github.workspace }}
+        env:
+          DATANEXUS_BASE_URL: http://127.0.0.1:13000
+          DATANEXUS_BROWSER_ARTIFACTS: ${{ runner.temp }}/portal-browser
+        run: |
+          server_log="$RUNNER_TEMP/portal-server.log"
+          node apps/web/node_modules/next/dist/bin/next start apps/web \
+            --hostname 127.0.0.1 --port 13000 > "$server_log" 2>&1 &
+          server_pid=$!
+          cleanup() {
+            local result=$?
+            kill "$server_pid" 2>/dev/null || true
+            if (( result != 0 )); then cat "$server_log"; fi
+          }
+          trap cleanup EXIT
+          curl --fail --silent --show-error --retry 20 --retry-connrefused \
+            --retry-delay 1 --max-time 3 --output /dev/null "$DATANEXUS_BASE_URL/sign-in"
+          python -B -m unittest discover -s tests/browser -p 'test_*.py' -v
+      - name: Collect browser failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-browser-failures
+          path: ${{ runner.temp }}/portal-browser
+          if-no-files-found: ignore
+          retention-days: 7
