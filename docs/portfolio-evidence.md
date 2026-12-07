@@ -1,0 +1,74 @@
+# Portfolio case study
+
+## Problem and contribution
+
+An analyst should be able to explain how a reported metric was produced, which records were excluded, and what happens when an update fails. I implemented and tested a local path from the provider's taxi snapshot to Power BI and the Portal. I chose separate output directories for validation and transformation, local Parquet for reproducibility, and a bounded JSON API for reporting. This makes the workflow easy to replay and inspect. An operator must supply approved snapshots and their manifests for refresh.
+
+## Capability matrix
+
+| Capability | Implemented and locally verified | Hosted demo | Remaining acceptance |
+| --- | --- | --- | --- |
+| NYC TLC data | January 2024 Parquet, manifest digest, full-row validation, quarantine, Silver and Gold Parquet, authenticated preview and reconciled Desktop export. See the run below. | Synthetic examples. Local Taxi Gold is not the Render data source. | Provider reuse review, rule and refund-policy review, governed persistence and a new reporting period. |
+| Streaming | Historical local Kafka → Spark → Iceberg replay at `08f3449` used a repository aviation fixture. Broker restart and checkpoint recovery preserved Gold totals while one malformed event was quarantined. The local Power BI export showed two fixture events. | Feed-health and pipeline panels are illustrative. | Authorized live provider, service durability, representative load and operational monitoring. The taxi workflow uses local batch Parquet. |
+| Identity | FastAPI guards and opt-in Keycloak/OIDC enforce signed password and OTP claims, mapped roles and tenant claims. The [4 December local rehearsal](12-production-operations/p0-p1-local-verification.md) reported 28 checks including recovery into a separate account store. The current local taxi run returned 401 for anonymous and 403 for viewer and other-workspace admin. | Public demo sign-in and synthetic workspace. | Retest MFA, lifecycle, exports and jobs against the target identity provider and tenant model. The taxi snapshot is restricted to the configured workspace admin. |
+| Reporting | Unified Desktop is the primary report. The Interactive report is a separate source coverage and recent readings view. The report model offers nine selections across eight domains. The [5 December Desktop test](12-production-operations/p0-p1-local-verification.md#power-bi-desktop-selector-check) exercised the Interactive selector. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | Recheck Desktop filter interactions and the exact new import on the authoring machine before publishing. Power BI Service deployment remains unverified. |
+| Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) at `3a5fcff` implements an authorized, cited Taxi Gold assistant with deterministic answers and opt-in local model intent routing. Eleven focused tests passed on 7 December. Historical PR evidence reports eight API development cases with Qwen3 8B. | AI Studio is a design demo. | Evaluate new held-out questions for citation support, numerical and language quality, prompt injection and permissions. Human semantic acceptance is pending. |
+| Reliability | [Performance PR #46](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/46), [alerts PR #47](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/47) and [recovery PR #49](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/49) contain local benchmarks, process-local alert tests and Docker recovery drills. The recovery workflow also completed in GitHub Actions on the PR. | Deployed sign-in and Studio navigation were checked on 7 December. | Deployed workload baselines, external alert delivery, target recovery objectives and release sign-off. |
+| Capability catalogue | The catalogue groups 72 designs and acceptance criteria. Security Center role selection is illustrative. | Browsable design previews. | Feature-specific acceptance and independent review before implementation claims. |
+
+## What was tested
+
+- GitHub `main` was [`7d331df`](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/7d331df80f3d64ae5908f1c6aad216e8ed15ea96) during this review. The Power BI sync fix is an open change in [PR #48](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/48).
+- The portfolio branch starts at local integration baseline `ae6b567`. It combines reviewed candidate heads `12b786d` (#45), `51cd2fb` (#46), `ae665cf` (#47), and `699e4db` (#49), including the #48 sync repair. This repository branch is the reproducible source for the portfolio changes.
+- Hosted source branch `deploy/render-demo` was [`477c43f`](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/477c43f1a31f478a5cc32b3e86a5fd49dad296cf). [PR #42](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/42) contains a separate Render release candidate. The live check on 7 December verified the public sign-in and Studio route. The running deploy's Git SHA was not exposed by that check.
+- The two Power BI options serve different local audiences. [Unified setup](../dashboards/powerbi/README.md) explains the nine-option report and the source-reading companion. On 7 December, the existing saved Unified report showed 2.93M trips, USD 80.34M, USD 27.45 average, 10.71M miles and 98.73% rule acceptance for Taxi. The screenshot in the README is historical Desktop evidence. The newly generated import was reconciled separately at the export layer.
+
+## Reproduce the taxi workflow
+
+Use a clean local checkout with Python, PyArrow, and the dependencies in `apps/api/requirements.txt` plus `httpx`. Keep all data in ignored storage. Download once from TLC if the matching Parquet and acquisition manifest are absent. Confirm the [source register](04-data-architecture/source-register.md) before any external sharing.
+
+```powershell
+python -B scripts/ingest_nyc_tlc.py --year 2024 --month 1
+python -B scripts/validate_nyc_tlc.py --file data/dev/nyc_tlc/yellow_tripdata_2024-01.parquet --output data/dev/nyc_tlc/validation
+python -B scripts/transform_nyc_tlc.py --file data/dev/nyc_tlc/yellow_tripdata_2024-01.parquet --validation data/dev/nyc_tlc/validation/yellow_tripdata_2024-01.parquet.validation.json --output data/dev/nyc_tlc/silver_gold_2024_01
+python -B scripts/export_nyc_tlc_reporting.py --input data/dev/nyc_tlc/silver_gold_2024_01
+```
+
+Generate the Unified import once the other local source artifacts listed in the
+[Power BI setup](../dashboards/powerbi/README.md) are available. The preview mode
+uses fictional Dubai values and leaves the operator CSV outside the demo.
+
+```powershell
+python -B dashboards/powerbi/Update_DataNexus_Unified.py --repo . --output data/dev/portfolio-preview/DataNexus_Unified_Data.json --public-preview
+python -B -m scripts.verify_nyc_tlc_portfolio --data-root data/dev --powerbi-file data/dev/portfolio-preview/DataNexus_Unified_Data.json
+```
+
+The verifier starts the real FastAPI application in process, signs in with a temporary account, and compares each daily export row to the authorized API. It also checks that anonymous, viewer and other-workspace requests are rejected. For the local Portal UI, use the [historical reporting runbook](12-production-operations/phase-2-3-nyc-tlc-reporting.md). For Desktop, set `PowerBIDataRoot` to the preview folder, select **Home > Refresh**, then choose **NYC Taxi | Jan 2024**.
+
+## Measurements and failure checks
+
+The TLC manifest records acquisition on **25 November 2026 UTC**.
+SHA-256 `c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510`.
+The 7 December run used 49,961,641 bytes across three Parquet row groups.
+Validation, transformation, and reporting manifests use schema version 1 in
+the portfolio branch. Versionless historical reports remain readable.
+
+| Check | Result |
+| --- | --- |
+| Source, Silver and quarantine | 2,964,624 source rows = 2,926,996 accepted + 37,628 quarantined. Reason counts may overlap. |
+| Date scope | 2,926,979 January trips over 31 days. The remaining 17 accepted rows retain their actual pickup dates in the Silver and Gold artifacts. |
+| January quality denominator | 2,964,606 dated source rows. 98.7308% met the local acceptance rules. |
+| API and Power BI export | January daily trip, amount and distance rows reconciled. USD 80,339,725.08 in source trip totals and 10,714,036.37 reported miles. |
+| Duplicate and replay policy | A second publication to the existing output was rejected. A clean replay produced the same Gold rows and Silver row count. Source rows retain their original indices. Provider-level record deduplication is outside this policy because the feed does not supply a stable trip ID. |
+| Failure preservation | A failed Unified export with the input absent preserved the last preview byte for byte. The strict overview refresh tests cover malformed CSV and stale provider inputs. |
+| Performance | The historical four-worker local resource run handled 180 requests without validation failures. See [latency comparison](12-production-operations/g4-portal-read-baseline.md) and [resource scenario](12-production-operations/g4-portal-cost-baseline.md). |
+| Recovery | The [recovery runbook](12-production-operations/g5-portal-config-rollback.md) records local configuration and image rollback, trusted HTTPS, tenant event recovery, restored session revocation, and fresh sign-in. These use disposable fixtures. |
+
+The local candidate ran `python -B -m unittest discover -s tests` on Windows with Python 3.14.8 and PyArrow 26.0.1. All 290 tests passed. `npm run lint` and `npm run build` succeeded in an isolated web image. The build reported existing CSS Autoprefixer warnings. The [Portal recovery workflow](../.github/workflows/portal-recovery.yml) runs the Docker configuration and HTTPS recovery drill in GitHub Actions. `python -B scripts/release_gate.py --json` deliberately reports **BLOCKED, 0/16** without approved target evidence.
+
+## Remaining work
+
+- **Local engineering** — check the new import end-to-end in Desktop with date and region filters, empty selections and missing values. Exercise an additional taxi month and add release coverage for its reporting API.
+- **Provider permissions** — confirm permitted reuse and retention. Keep the Dubai CSV private until its origin and rights are established.
+- **Human review** — review taxi quarantine/refund policy, the AI assistant on a fresh evaluation set, and the portfolio claim wording.
+- **Production environment** — nominate owners and establish staging and release approvals. Verify managed identity, retention, load, alert delivery and recovery against agreed service targets.

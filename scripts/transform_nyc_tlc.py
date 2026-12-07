@@ -164,6 +164,7 @@ def transform(source_file, validation_file, output_dir, batch_size=16384):
             raise ValueError("Gold aggregation does not reconcile with Silver")
         summary = {
             "stage": "local_unapproved_silver_gold",
+            "schema_version": 1,
             "source": "nyc_tlc_yellow_taxi",
             "period": report["period"],
             "source_file": source.name,

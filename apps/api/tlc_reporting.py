@@ -34,6 +34,8 @@ def read_preview(data_root, requested_month="2024-01"):
         raise ValueError("Malformed local reporting metadata")
     if content.get("stage")!="local_historical_reporting_preview" or manifest.get("stage")!="local_unapproved_silver_gold":
         raise ValueError("Unapproved reporting source state")
+    if content.get("schema_version",1)!=1 or manifest.get("schema_version",1)!=1:
+        raise ValueError("Unsupported local reporting schema version")
     if content.get("source_month")!=requested_month or manifest.get("period")!=requested_month:
         raise ValueError("Reporting period mismatch")
     if content.get("source_sha256")!=manifest.get("source_sha256") or content.get("silver_rows")!=manifest.get("silver_rows"):

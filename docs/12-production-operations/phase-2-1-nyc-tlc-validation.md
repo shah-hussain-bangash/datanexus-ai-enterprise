@@ -34,6 +34,6 @@ The validator refuses to overwrite existing validation reports; remove or archiv
 - `complete_row_scan=true` means every Parquet row passed through the local checks, not that all rows are valid.
 - `quality_warning_counts` may contain overlapping per-row problems; do not sum warnings as an invalid-row count.
 - `approved_snapshot=null`, `license_review=pending`, `published_reporting=false` and `enterprise_accepted=false` deliberately prohibit production claims.
-- Next step after this validated run: approved Silver transformations, row-level quarantine and Gold aggregations, then authenticated tenant-scoped reporting APIs. Those features have **not been implemented** by this phase.
+- Follow-on local work includes [Silver, quarantine and Gold artifacts](phase-2-2-nyc-tlc-silver-gold.md) and [authenticated Gold reporting](phase-2-3-nyc-tlc-reporting.md). Production acceptance remains pending.
 
 Production release: **BLOCKED (0/16)**.

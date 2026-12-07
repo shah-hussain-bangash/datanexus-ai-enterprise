@@ -29,6 +29,12 @@ provider data or writes to those artifacts. Then use Home > Refresh in Power BI.
 The teal Home > Refresh label on the report is a reminder; it is not an
 in-report refresh action. Dataset selection filters imported data immediately.
 
+For a shareable demonstration, pass `--public-preview` with an explicit output
+path in a separate local folder. The exporter substitutes fictional Dubai rows
+and does not read the operator CSV or its aggregates in this mode. Review the
+[source register](../../docs/04-data-architecture/source-register.md) before
+sharing an export that contains other provider data.
+
 ## Interactive report and recent readings
 
 Open [DataNexus_Interactive_Dashboard.pbip](DataNexus_Interactive_Dashboard.pbip) in Power BI Desktop for the verified single-page overview with nine selectable reports, eight data domains, and a recent source readings table. The report uses local imports.

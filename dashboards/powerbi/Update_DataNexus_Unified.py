@@ -3,10 +3,10 @@
 Only local historical artifacts are read. No provider calls or source writes.
 Requires pyarrow for the taxi Parquet quality reconciliation.
 """
-import argparse, collections, datetime as dt, json, math, sqlite3
+import argparse, datetime as dt, json, math, os, sqlite3, tempfile
 from pathlib import Path
 
-def build(repo):
+def build(repo, *, public_preview=False):
     root=repo/'data/dev'; rows={}; datasets=[]
     def meta(id,name,labels,formats,context,vm='sum',am='mean',sm='sum',trend='activity',note='Required numeric fields present; not a production quality certification.'):
         datasets.append(dict(ID=id,Dataset=name,Context=context,QualityNote=note,
@@ -31,11 +31,13 @@ def build(repo):
     counts=pc.value_counts(pc.cast(pq.read_table(root/'nyc_tlc/yellow_tripdata_2024-01.parquet',columns=['tpep_pickup_datetime']).column(0),pa.date32())).to_pylist()
     raw={str(x['values']):x['counts'] for x in counts}
     daily=json.loads((root/'nyc_tlc/silver_gold_2024_01/reporting_preview.json').read_text(encoding='utf-8'))['daily']
-    for x in daily:
-        if not x['date'].startswith('2024-01'):continue
-        count=x['trip_count'];bad=raw.get(x['date'],0)-count
+    accepted={x['date']:x for x in daily if x['date'].startswith('2024-01-')}
+    for date in sorted({day for day in raw if day.startswith('2024-01-')} | accepted.keys()):
+        x=accepted.get(date,{})
+        count=x.get('trip_count',0);bad=raw.get(date,0)-count
         if bad<0:raise ValueError('Taxi reconciliation failed')
-        add('taxi',x['date'],'New York City',count,x['total_amount_sum'],1,x['total_amount_sum'],count,x['distance_sum'],0,count,bad)
+        amount=x.get('total_amount_sum',0)
+        add('taxi',date,'New York City',count,amount,1,amount,count,x.get('distance_sum',0),0,count,bad)
     meta('mta','MTA Transit | Jan 2024',['Subway ridership','Transfers','Riders per station-hour','Station-hour records'],[n,n,dec,n],'MTA Open NY | Station-hour aggregates | January 2024')
     for x in load('mta_ridership'):
         good=all(isinstance(x.get(k),(float,int)) for k in ('ridership','transfers'))
@@ -62,8 +64,16 @@ def build(repo):
         add('seismic',x['date'],'Global',1,x['magnitude'],1,x['depth_km'],1,0,x['magnitude'],int(good),int(not good))
     meta('energy','Energy Grid | Jan 1-7 2024',['Observed hours','Total demand | MWh','Mean hourly demand | MWh','Peak hourly demand | MWh'],[n,n,dec,n],'EIA-930 | PJM demand | 162 observed hours; Jan 1 begins 06:00 UTC',sm='max',trend='value')
     for x in load('eia_energy_bulk'):add('energy',x['date'],'PJM',1,x['demand_mwh'],1,x['demand_mwh'],1,0,x['demand_mwh'],int(x['demand_mwh'] is not None),int(x['demand_mwh'] is None))
-    meta('property','Dubai Property | Local review',['Reported sales','Sales value | AED','Average sale | AED','Aggregate records'],[n,aed,aed,n],'DLD operator-supplied CSV | November 2026 | Provenance and license unverified',note='Numeric completeness of aggregate records only. Source provenance and license remain unverified.')
-    for x in load('dubai_property'):
+    if public_preview:
+        property_rows = [
+            {"date": "2026-11-01", "area": "Sample area A", "sales_count": 3, "total_amount_aed": 4800000},
+            {"date": "2026-11-02", "area": "Sample area B", "sales_count": 2, "total_amount_aed": 3200000},
+        ]
+        meta('property','Dubai Property | Synthetic preview',['Sample sales','Sample value | AED','Sample mean | AED','Fixture groups'],[n,aed,aed,n],'Synthetic demonstration | Fictional values and areas',note='Completeness describes fixture fields only.')
+    else:
+        property_rows = load('dubai_property')
+        meta('property','Dubai Property | Local review',['Reported sales','Sales value | AED','Average sale | AED','Aggregate records'],[n,aed,aed,n],'Operator-supplied CSV | November 2026 | Provenance and license unverified',note='Numeric completeness of aggregate records only. Source provenance and license remain unverified.')
+    for x in property_rows:
         good=x.get('sales_count') is not None and x.get('total_amount_aed') is not None
         add('property',x['date'],x['area'],x['sales_count'],x['total_amount_aed'],1,x['total_amount_aed'],x['sales_count'],1,0,int(good),int(not good))
     facts=list(rows.values())
@@ -73,10 +83,25 @@ def build(repo):
         d['Coverage']=min(r['Date'] for r in selected)+' to '+max(r['Date'] for r in selected)
     return dict(generated_utc=dt.datetime.now(dt.timezone.utc).isoformat(),datasets=datasets,daily=facts)
 
+def write_export(data, output):
+    output.parent.mkdir(parents=True,exist_ok=True)
+    descriptor, filename = tempfile.mkstemp(dir=output.parent, prefix='.unified-export-')
+    staging = Path(filename)
+    try:
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as stream:
+            json.dump(data, stream, ensure_ascii=True, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        staging.replace(output)
+    finally:
+        staging.unlink(missing_ok=True)
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path,default=Path.home()/'DataNexus-AI-Enterprise');p.add_argument('--output',type=Path,default=Path(__file__).parent/'DataNexus_Unified_Data.json');a=p.parse_args()
-    data=build(a.repo);a.output.parent.mkdir(parents=True,exist_ok=True)
-    temp=a.output.with_suffix('.tmp');temp.write_text(json.dumps(data,ensure_ascii=True,allow_nan=False),encoding='utf-8');temp.replace(a.output)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--repo',type=Path,default=Path.home()/'DataNexus-AI-Enterprise');p.add_argument('--output',type=Path,default=Path(__file__).parent/'DataNexus_Unified_Data.json')
+    p.add_argument('--public-preview',action='store_true',help='Use synthetic Dubai property rows. Review the other source terms before distribution.')
+    a=p.parse_args()
+    data=build(a.repo,public_preview=a.public_preview)
+    write_export(data,a.output)
     for d in data['datasets']:
         r=[x for x in data['daily'] if x['DatasetID']==d['ID']]
         print(d['ID'],len(r),'daily/region groups; activity',sum(x['Activity'] for x in r),'; coverage',d['Coverage'])

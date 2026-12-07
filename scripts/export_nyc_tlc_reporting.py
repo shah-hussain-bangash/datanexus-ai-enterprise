@@ -74,6 +74,7 @@ def build_snapshot(root, target=None):
     out_scope=[r for r in rows if not r["within_source_month"]]
     result={
         "stage":"local_historical_reporting_preview",
+        "schema_version":1,
         "source":"nyc_tlc_yellow_taxi","source_month":month,
         "source_sha256":meta["source_sha256"],
         "gold_sha256":digest(gold_path),

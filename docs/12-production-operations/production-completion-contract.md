@@ -1,10 +1,10 @@
 # DataNexus — End-to-End Production Completion Contract
 
-**Status: NOT PRODUCTION READY.** This repository currently contains a verified
-local event pipeline, lakehouse experiments, a local FastAPI/Next.js portal,
-single-user signed sessions, and 33 passing Python contract/unit tests reported
-by the developer. That is not evidence of enterprise security, reliability, or
-a validated production deployment.
+**Status: BLOCKED.** The portfolio branch includes bounded historical reporting,
+local signed sessions and optional Keycloak/OIDC, and Portal recovery rehearsals.
+See the [verified capability matrix](../portfolio-evidence.md) for revision-specific
+test results, separate branch work, and the public demo scope. Production
+approval requires independently reviewed evidence in the target environment.
 
 ## Definition of done
 
