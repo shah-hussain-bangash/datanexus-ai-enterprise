@@ -46,6 +46,13 @@ is embedded in the model. Choose **Home → Refresh** if prompted. There is no
 folder parameter, separate data file, or sign-in. See `START_HERE.txt` for a
 filter check you can repeat.
 
+To rebuild the ZIP after a project change, run the builder from the repository
+root and open the generated copy in Desktop before publishing it.
+
+```powershell
+python dashboards/powerbi/Build_DataNexus_Standalone_Demo.py --output data/dev/portfolio-synthetic/DataNexus_PowerBI_Synthetic_Demo.zip
+```
+
 To generate the fictional data from the repository root, run this command. It
 uses Python's standard library and creates fictional rows for all nine
 dataset selections across the eight domains.

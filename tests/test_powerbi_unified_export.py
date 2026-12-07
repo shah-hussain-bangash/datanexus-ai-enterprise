@@ -18,6 +18,21 @@ spec.loader.exec_module(exporter)
 class UnifiedExportTests(unittest.TestCase):
     def test_standalone_demo_archive_embeds_the_fictional_snapshot(self):
         bundle = ROOT / "dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip"
+        self.assert_standalone_archive(bundle)
+
+    def test_standalone_demo_builder_reproduces_the_same_offline_archive(self):
+        builder = ROOT / "dashboards/powerbi/Build_DataNexus_Standalone_Demo.py"
+        with TemporaryDirectory() as temp:
+            first, second = Path(temp) / "first.zip", Path(temp) / "second.zip"
+            for output in (first, second):
+                subprocess.run(
+                    [sys.executable, "-B", "-S", str(builder), "--output", str(output)],
+                    check=True, capture_output=True,
+                )
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assert_standalone_archive(first)
+
+    def assert_standalone_archive(self, bundle):
         project = PurePosixPath("DataNexus_PowerBI_Standalone_Demo")
 
         with ZipFile(bundle) as archive:
@@ -49,7 +64,7 @@ class UnifiedExportTests(unittest.TestCase):
                     self.assertNotIn("PowerBIDataRoot", partition)
 
         expected = exporter.build(ROOT, synthetic_demo=True)
-        payload.pop("generated_utc")
+        payload.pop("generated_utc", None)
         expected.pop("generated_utc")
         self.assertEqual(payload, expected)
 
