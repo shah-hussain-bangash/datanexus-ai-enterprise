@@ -1,4 +1,4 @@
-"""Rehearse a Portal API configuration rollback in disposable Docker containers."""
+"""Rehearse a Portal API configuration or image rollback in disposable Docker containers."""
 
 import argparse
 from contextlib import contextmanager
@@ -74,7 +74,7 @@ def wait_for_health(port):
     raise RuntimeError("Portal API health did not become ready")
 
 
-def probe(port, password):
+def probe(port, password, *, check_metrics=False):
     health = wait_for_health(port)
     login, body = request(port, "/auth/login", payload={"username": USERNAME, "password": password})
     result = {"health_status": health, "login_status": login}
@@ -84,13 +84,29 @@ def probe(port, password):
         result["identity_status"] = identity
         result["identity_verified"] = user == {"username": USERNAME, "tenant_id": TENANT, "role": "admin"}
     result["ready"] = result.get("identity_status") == 200 and result["identity_verified"]
+    if check_metrics and result["ready"]:
+        status, metrics = request(port, "/api/v1/operations/request-metrics", token=token)
+        result["request_metrics_status"] = status
+        result["ready"] = (
+            status == 200
+            and metrics.get("scope") == "single_api_process_since_start"
+            and {"/health", "/auth/login", "/auth/me"} <= metrics.get("routes", {}).keys()
+        )
     return result
 
 
-def rehearse(image_id):
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+def local_image_id(value):
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
         raise ValueError("Provide the immutable local Docker image ID from docker image inspect")
+    return docker("image", "inspect", "--format", "{{.Id}}", value)
 
+
+def rehearse(image_id, candidate_image_id=None):
+    image_id = local_image_id(image_id)
+    image_rollback = candidate_image_id is not None
+    candidate_id = local_image_id(candidate_image_id) if image_rollback else image_id
+    if image_rollback and candidate_id == image_id:
+        raise ValueError("Image rollback requires two distinct local images")
     password = secrets.token_hex(24)
     password_hash = docker(
         "run", "--rm", "-i", "--pull=never", "--network=none",
@@ -107,26 +123,31 @@ def rehearse(image_id):
         "DATANEXUS_SESSION_SECRET": secrets.token_hex(48),
         "DATANEXUS_AUDIT_REQUIRED": "false",
     }
-    candidate = {**known_good, "DATANEXUS_ADMIN_PASSWORD_HASH": ""}
+    candidate = known_good if image_rollback else {**known_good, "DATANEXUS_ADMIN_PASSWORD_HASH": ""}
     with container(image_id, known_good) as port:
-        baseline = probe(port, password)
+        baseline = probe(port, password, check_metrics=image_rollback)
         if not baseline["ready"]:
-            raise RuntimeError("The known-good configuration failed the sign-in probe")
+            raise RuntimeError("The known-good deployment failed its readiness probe")
 
-    with container(image_id, candidate, host_port=port) as candidate_port:
-        rejected = probe(candidate_port, password)
-        if rejected["login_status"] != 503 or rejected["ready"]:
-            raise RuntimeError("The candidate did not reproduce the expected sign-in failure")
+    with container(candidate_id, candidate, host_port=port) as candidate_port:
+        rejected = probe(candidate_port, password, check_metrics=image_rollback)
+        expected_failure = (
+            rejected.get("request_metrics_status") == 404 if image_rollback
+            else rejected["login_status"] == 503
+        )
+        if not expected_failure or rejected["ready"]:
+            raise RuntimeError("The candidate did not reproduce the expected readiness failure")
         recovery_start = monotonic()
 
     with container(image_id, known_good, host_port=port) as restored_port:
-        restored = probe(restored_port, password)
+        restored = probe(restored_port, password, check_metrics=image_rollback)
         recovery_seconds = monotonic() - recovery_start
         if not restored["ready"]:
-            raise RuntimeError("Sign-in did not recover after restoring the known-good configuration")
+            raise RuntimeError("The previous deployment failed its readiness probe after restoration")
 
-    return {
-        "scope": "local_docker_portal_api_config_rollback",
+    result = {
+        "scope": ("local_docker_portal_api_image_rollback" if image_rollback
+                  else "local_docker_portal_api_config_rollback"),
         "status": "rollback_verified",
         "image_id": image_id,
         "baseline": baseline,
@@ -134,14 +155,18 @@ def rehearse(image_id):
         "restored": restored,
         "seconds_from_rejection_to_verified_recovery": round(recovery_seconds, 3),
     }
+    if image_rollback:
+        result["rejected_candidate_image_id"] = candidate_id
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image-id", required=True)
+    parser.add_argument("--image-id", required=True, help="Known-good local image ID.")
+    parser.add_argument("--candidate-image-id", help="Distinct local image without request metrics.")
     args = parser.parse_args()
     try:
-        result = rehearse(args.image_id)
+        result = rehearse(args.image_id, args.candidate_image_id)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f"Docker {exc.cmd[1]} failed (exit {exc.returncode}).\n")
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
