@@ -1,11 +1,13 @@
 """Regression coverage for publishing the Unified Power BI import."""
 from importlib.util import module_from_spec, spec_from_file_location
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = spec_from_file_location("unified_export", ROOT / "dashboards/powerbi/Update_DataNexus_Unified.py")
@@ -14,6 +16,43 @@ spec.loader.exec_module(exporter)
 
 
 class UnifiedExportTests(unittest.TestCase):
+    def test_standalone_demo_archive_embeds_the_fictional_snapshot(self):
+        bundle = ROOT / "dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip"
+        project = PurePosixPath("DataNexus_PowerBI_Standalone_Demo")
+
+        with ZipFile(bundle) as archive:
+            self.assertIsNone(archive.testzip(), "The download contains a corrupt member")
+            project_file = project / "DataNexus_Synthetic_Standalone.pbip"
+            project_definition = json.loads(archive.read(str(project_file)))
+            report = project / project_definition["artifacts"][0]["report"]["path"]
+            binding = json.loads(archive.read(str(report / "definition.pbir")))
+            self.assertEqual(binding["datasetReference"], {
+                "byPath": {"path": "../DataNexus_Unified.SemanticModel"},
+            })
+            self.assertIn(str(report / "definition/pages/unified/page.json"), archive.namelist())
+            self.assertIn(str(project / "START_HERE.txt"), archive.namelist())
+            model = project / "DataNexus_Unified.SemanticModel"
+            self.assertIn(str(model / "definition.pbism"), archive.namelist())
+            definition = model / "definition"
+            expression = archive.read(str(definition / "expressions.tmdl")).decode("utf-8-sig")
+            embedded = re.fullmatch(
+                r'expression SyntheticSnapshot = Json\.Document\(Text\.ToBinary\("((?:[^"]|"")*)"\)\)\s*',
+                expression,
+            )
+            self.assertIsNotNone(embedded, "Standalone model is missing its embedded JSON")
+            payload = json.loads(embedded[1].replace('""', '"'))
+            for table in ("Daily", "Datasets"):
+                with self.subTest(table=table):
+                    partition = archive.read(str(definition / f"tables/{table}.tmdl")).decode("utf-8-sig")
+                    self.assertIn("Snapshot = SyntheticSnapshot", partition)
+                    self.assertNotIn("File.Contents", partition)
+                    self.assertNotIn("PowerBIDataRoot", partition)
+
+        expected = exporter.build(ROOT, synthetic_demo=True)
+        payload.pop("generated_utc")
+        expected.pop("generated_utc")
+        self.assertEqual(payload, expected)
+
     def test_synthetic_demo_from_empty_checkout_uses_only_standard_library(self):
         with TemporaryDirectory() as temp:
             directory = Path(temp)

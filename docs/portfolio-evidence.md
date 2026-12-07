@@ -100,6 +100,12 @@ dataset. The synthetic taxi total was 415 trips. The filtered property check
 returned two rows and seven sales for Sample area A through 4 January 2024.
 These are model checks on the fictional package. All 305 local tests passed.
 
+The [download integrity regression](../tests/test_powerbi_unified_export.py)
+checks the published ZIP in the Python unit test workflow. It verifies the
+project's report and model references, embedded rows and two import tables
+against the fictional generator. The Desktop results above record the
+separate import and rendering checks.
+
 ## Power BI Desktop verification
 
 On 7 December 2026, a clean copy of Unified at `5a34fcc` imported the local
