@@ -29,11 +29,12 @@ provider data or writes to those artifacts. Then use Home > Refresh in Power BI.
 The teal Home > Refresh label on the report is a reminder; it is not an
 in-report refresh action. Dataset selection filters imported data immediately.
 
-For a shareable demonstration, pass `--public-preview` with an explicit output
-path in a separate local folder. The exporter substitutes fictional Dubai rows
-and does not read the operator CSV or its aggregates in this mode. Review the
-[source register](../../docs/04-data-architecture/source-register.md) before
-sharing an export that contains other provider data.
+For a local preview with fictional Dubai values, pass `--public-preview` with
+an explicit output path in a separate local folder. The exporter skips the
+operator CSV and its aggregates. Other provider-derived inputs can still
+appear in the import. Check the
+[source register](../../docs/04-data-architecture/source-register.md#provider-terms-checked-on-7-december-2026)
+before sharing a populated report or export.
 
 ## Interactive report and recent readings
 
