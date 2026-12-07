@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack, closing, contextmanager
+from copy import copy
 from hashlib import sha256
 from http.cookiejar import CookieJar
 from ipaddress import IPv4Network
@@ -74,10 +75,11 @@ def copy_database(source, destination):
                 raise RuntimeError("The copied event database failed its integrity check")
 
 
-def api_container(image, network, settings, directory):
+def api_container(image, network, settings, directory, sessions):
     return running_container(
         image, network, settings, "--network-alias=api", "--mount",
         f"type=bind,source={directory},target=/rollback-data,readonly",
+        "--mount", f"type=bind,source={sessions},target=/rollback-sessions",
     )
 
 
@@ -177,7 +179,11 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
     if tls:
         tls_proxy_image = local_image_id(tls_proxy_image)
     password, credentials = fixture_credentials(api_image)
-    good = {**credentials, "DATANEXUS_SQLITE_PATH": "/rollback-data/aviation.sqlite3"}
+    good = {
+        **credentials,
+        "DATANEXUS_SQLITE_PATH": "/rollback-data/aviation.sqlite3",
+        "DATANEXUS_SESSION_DB": "/rollback-sessions/sessions.sqlite3",
+    }
     candidate = {**good, "DATANEXUS_SQLITE_PATH": "/rollback-data/missing.sqlite3"}
     cookies = CookieJar()
     handlers = [ProxyHandler({}), HTTPCookieProcessor(cookies)]
@@ -192,6 +198,8 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
         root = Path(directory)
         live = root / "live"
         restored_data = root / "restored"
+        sessions = root / "sessions"
+        sessions.mkdir()
         database = "aviation.sqlite3"
         backup = root / "backup" / database
         seed_events(live)
@@ -203,7 +211,7 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
             if tls:
                 web.enter_context(tls_proxy_container(tls_proxy_image, network, root / "tls",
                                                      port, tls_certificate, tls_key))
-            with api_container(api_image, network, good, live) as api:
+            with api_container(api_image, network, good, live, sessions) as api:
                 if docker("port", api):
                     raise RuntimeError("The API should have no host port bindings")
                 wait_for(opener, origin, "/api/auth/me", 401)
@@ -221,17 +229,28 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
                     raise RuntimeError("HTTPS sign-in did not issue the expected secure session cookie")
                 baseline = web_probe(opener, origin, configured=True)
 
-            with api_container(api_image, network, candidate, live):
+            with api_container(api_image, network, candidate, live, sessions):
                 rejected = web_probe(opener, origin, configured=False)
                 started = monotonic()
 
             copy_database(backup, restored_data / database)
-            with api_container(api_image, network, good, restored_data):
+            with api_container(api_image, network, good, restored_data, sessions):
                 restored = web_probe(opener, origin, configured=True)
                 elapsed = monotonic() - started
                 current_session = session_cookie(cookies)
                 if current_session is None or current_session.value != original_session.value:
                     raise RuntimeError("The session cookie changed during rollback")
+                revoked_cookie = copy(current_session)
+                logout = wait_for(opener, origin, "/api/auth/logout", 200, {})
+                if logout != {"ok": True} or session_cookie(cookies) is not None:
+                    raise RuntimeError("The web Portal did not clear the signed-out session")
+
+            with api_container(api_image, network, good, restored_data, sessions):
+                cookies.set_cookie(revoked_cookie)
+                denied = wait_for(opener, origin, "/api/auth/me", 401)
+                if denied != {"detail": "Session ended"}:
+                    raise RuntimeError("The replacement API did not retain the session revocation")
+                wait_for(opener, origin, "/api/portal/events", 401)
             if sha256(backup.read_bytes()).digest() != backup_checksum:
                 raise RuntimeError("The recovery drill changed the source backup")
 
@@ -244,6 +263,7 @@ def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
         "rejected_candidate": rejected,
         "restored": restored,
         "session_reused_after_rollback": True,
+        "signed_out_session_stayed_revoked_after_replacement": True,
         "backup_restored_to_separate_directory": True,
         "restored_database_integrity_verified": True,
         "https_verified": tls,

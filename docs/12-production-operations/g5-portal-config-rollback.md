@@ -126,3 +126,12 @@ runs the configuration rollback and HTTPS database restore on relevant pull
 requests. The HTTPS step checks the signed-in session and tenant data after
 restoration. A final step checks that the rehearsal containers and network
 were removed.
+
+### Signed-out sessions after API replacement
+
+The web drill mounts a temporary session store across API replacements.
+After data recovery it signs out through the Portal and checks that the
+client cookie was cleared. The drill then starts a fresh API container with
+the same session store. On December 7, 2026, the original test session
+returned HTTP 401 for both identity and the tenant event list after that
+replacement. This checks the local single-host revocation store.
