@@ -1,4 +1,4 @@
-"""Publish data-free Unified Power BI changes to a Git review branch."""
+"""Publish Unified Power BI project definitions to a Git review branch."""
 import argparse,hashlib,json,os,re,subprocess,sys,time
 from datetime import datetime,timezone
 from pathlib import Path,PurePosixPath
@@ -9,6 +9,14 @@ NAME='DataNexus_Unified'
 REPO_ID='shah-hussain-bangash/datanexus-ai-enterprise'
 REVIEW_BRANCH='codex/powerbi-dashboard-sync'
 IGNORED={'.pbi','.git','node_modules','__pycache__'}
+REPORT_DEFINITION = re.compile(
+    r'definition/(?:report(?:Extensions)?\.json|version\.json|'
+    r'pages/(?:pages\.json|[^/]+/(?:page\.json|visuals/[^/]+/(?:visual|mobile)\.json))|'
+    r'bookmarks/(?:bookmarks\.json|[^/]+\.bookmark\.json))'
+)
+REPORT_RESOURCES = re.compile(
+    r'StaticResources/(?:RegisteredResources/DataNexusTheme\.json|SharedResources/BaseThemes/[^/]+\.json)'
+)
 README='''# DataNexus AI - one-page Power BI dashboard
 
 Open `DataNexus_Unified.pbip` in Power BI Desktop. The single dataset dropdown
@@ -46,9 +54,10 @@ Edit and save this PBIP project. The watcher waits for a stable save, sanitizes
 machine-specific paths, and uses Git credentials to publish project changes
 to the `codex/powerbi-dashboard-sync` review branch.
 
-PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
-credentials, and logs remain local. This is editable report source, not a live
-Power BI Service deployment. Refresh requires the corresponding local artifacts.
+The watcher selects known report and model definition files. Imported data files
+and local caches stay local. Review saved filter values, bookmark values, and
+model expressions before merging. Refresh requires the corresponding local
+artifacts.
 '''
 IGNORE='''**/.pbi/
 *.pbix
@@ -67,15 +76,17 @@ sync-status.json
 '''
 
 def prepare(source):
+    source=source.resolve()
     files={}
     entry=source/(NAME+'.pbip')
     if not entry.is_file():raise ValueError('Save the DataNexus_Unified PBIP project first')
     candidates=[entry]
     for suffix in ('.Report','.SemanticModel'):
         folder=source/(NAME+suffix)
-        candidates += [p for p in folder.rglob('*') if p.is_file() and not any(x in IGNORED for x in p.relative_to(source).parts) and (p.suffix in ('.json','.tmdl','.pbir','.pbism') or p.name=='.platform')]
+        candidates += [p for p in folder.rglob('*') if is_project_file(p.relative_to(source).as_posix()) and p.is_file()]
     root_strings=[str(Path.home()/'DataNexus-AI-Enterprise'),str(source)]
     for p in candidates:
+        if p.resolve()!=p:raise ValueError('Unexpected linked project definition: '+p.name)
         if p.stat().st_size>2_000_000:raise ValueError('Unexpected large project definition: '+p.name)
         text=p.read_text(encoding='utf-8-sig')
         if not text.strip():raise ValueError('Incomplete save: '+p.name)
@@ -133,13 +144,21 @@ def status(state_dir,**values):
 
 def is_project_file(relative):
     path=PurePosixPath(relative)
-    if '..' in path.parts or path.is_absolute() or '\\' in relative:
+    if relative!=path.as_posix() or path.is_absolute() or '\\' in relative or ':' in relative:
         return False
-    return relative==NAME+'.pbip' or (
-        len(path.parts)>1 and path.parts[0] in (NAME+'.Report',NAME+'.SemanticModel')
-        and not any(part in IGNORED for part in path.parts)
-        and (path.suffix in ('.json','.tmdl','.pbir','.pbism') or path.name=='.platform')
-    )
+    if relative==NAME+'.pbip':
+        return True
+    if len(path.parts)<2 or any(part.casefold() in IGNORED or part=='..' for part in path.parts):
+        return False
+    content=path.relative_to(path.parts[0]).as_posix()
+    if path.parts[0]==NAME+'.Report':
+        return (content in {'.platform','definition.pbir','semanticModelDiagramLayout.json'}
+                or REPORT_DEFINITION.fullmatch(content) is not None
+                or REPORT_RESOURCES.fullmatch(content) is not None)
+    if path.parts[0]==NAME+'.SemanticModel':
+        return (content in {'.platform','definition.pbism','diagramLayout.json'}
+                or (path.parts[1]=='definition' and path.suffix=='.tmdl'))
+    return False
 
 def project_files(files):
     return {path:text for path,text in files.items() if is_project_file(path)}
@@ -239,7 +258,7 @@ def main():
         files=prepare(source);args.prepare.mkdir(parents=True,exist_ok=True)
         for path,text in files.items():
             dest=args.prepare/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(text,encoding='utf-8')
-        print('Prepared',len(files),'data-free project files');return
+        print('Prepared',len(files),'project files');return
     if args.once:print(sync(prepare(source),state));return
     if not args.watch:p.error('Choose --prepare, --once, --start, --stop or --watch')
     # Process-level lock prevents duplicate startup/watch workers.

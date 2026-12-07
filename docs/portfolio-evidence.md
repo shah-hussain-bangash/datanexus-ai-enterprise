@@ -241,10 +241,17 @@ one allowed change, preserved `main`, and published no duplicate commit on
 repeat. The automated checks also rejected a missing tracked Unified file and
 deletion commits from both the local checkout and an incoming review branch.
 
+The pre-review check narrowed preparation and Git sync to the supported PBIR
+and TMDL definition paths. A new regression test rejects standalone data
+JSON, diagnostics, unapplied queries and cache files even inside report and
+model folders. Preparing the real authoring project still included all 48
+tracked Unified files. Saved filters, bookmark values and model expressions
+remain part of the content review before publication.
+
 The integrated API passed all 23 assistant regression cases and all 19 fresh
 cases against the real local model and January Gold. The route also denied a
 viewer and an administrator from another workspace before either routing or
-snapshot access. All 303 local repository tests passed.
+snapshot access. All 304 local repository tests passed after the pre-review check.
 
 Provider rights, independent review and target-environment release controls
 remain open. Release status is **BLOCKED, 0/16**.

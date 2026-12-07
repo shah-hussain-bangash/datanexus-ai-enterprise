@@ -11,6 +11,41 @@ SPEC = spec_from_file_location("powerbi_watcher", ROOT / "dashboards/powerbi/Pow
 watcher = module_from_spec(SPEC)
 SPEC.loader.exec_module(watcher)
 
+REPORT = watcher.NAME + ".Report"
+MODEL = watcher.NAME + ".SemanticModel"
+
+
+class PowerBIProjectScopeTests(unittest.TestCase):
+    def test_prepare_includes_known_metadata_and_skips_local_json(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            included = {
+                f"{watcher.NAME}.pbip": "{}",
+                f"{REPORT}/definition.pbir": "{}",
+                f"{REPORT}/definition/pages/page1/visuals/visual1/mobile.json": "{}",
+                f"{REPORT}/definition/bookmarks/first.bookmark.json": "{}",
+                f"{MODEL}/definition.pbism": "{}",
+                f"{MODEL}/definition/model.tmdl": "model Model",
+            }
+            excluded = (
+                f"{REPORT}/definition/pages/page1/visuals/visual1/DataNexus_Unified_Data.json",
+                f"{REPORT}/diagnostics.json",
+                f"{MODEL}/unappliedChanges.json",
+                f"{MODEL}/definition/.pbi/pending.tmdl",
+                f"{MODEL}/definition/local-extract.json",
+            )
+            files = {**included, **dict.fromkeys(excluded, "{}"), "Update_DataNexus_Unified.py": "# Fixture"}
+            for relative, content in files.items():
+                target = root / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+            prepared = watcher.project_files(watcher.prepare(root))
+            self.assertEqual(set(prepared), set(included) | {f"{MODEL}/definition/expressions.tmdl"})
+            for relative in excluded:
+                with self.subTest(relative=relative):
+                    with self.assertRaisesRegex(ValueError, "only add or update Unified"):
+                        watcher.verify_changes(f"A\0{watcher.PREFIX}/{relative}\0")
+
 
 @unittest.skipUnless(shutil.which("git"), "requires Git")
 class PowerBISyncTests(unittest.TestCase):

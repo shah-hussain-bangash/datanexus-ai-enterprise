@@ -76,6 +76,8 @@ contacting Git. Use `--once` for a single review-branch upload, `--start` for
 automatic review-branch uploads and `--stop` to pause the watcher. Keep the
 same `--source` and `--state` paths for repeat runs.
 
-PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
-credentials, and logs remain local. This is editable report source, not a live
-Power BI Service deployment. Refresh requires the corresponding local artifacts.
+The watcher publishes known PBIR and TMDL definition files plus the project’s
+theme. Imported files, caches, unapplied queries and unrelated JSON stay out
+of the prepared and synced package. As part of PR review, inspect saved filter
+values, bookmarks and model expressions for private values. Power BI can
+persist them in definition metadata. [Microsoft’s PBIR format guide](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report)
