@@ -2,11 +2,13 @@
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"scripts"))
@@ -22,8 +24,10 @@ class LocalReportingTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d:
    with self.assertRaises(FileNotFoundError):
     api.read_preview(d)
-   with self.assertRaises(ValueError):
+   with self.assertRaises(FileNotFoundError):
     api.read_preview(d,"2024-02")
+   with self.assertRaises(ValueError):
+    api.read_preview(d,"2024-03")
  def test_protected_routes_and_local_mount(self):
   main=(ROOT/"apps/api/main.py").read_text()
   self.assertIn('"/api/v1/nyc-tlc/reporting"',main)
@@ -55,3 +59,63 @@ class LocalReportingTests(unittest.TestCase):
    (root/"transform_manifest.json").write_text('{"stage":"tampered"}')
    with self.assertRaisesRegex(ValueError,"Unapproved reporting source state"):
     api.read_preview(d)
+
+
+class ReportingRouteTests(unittest.TestCase):
+    def test_period_selection_and_scope(self):
+        try:
+            from scripts.benchmark_portal_reads import TENANT, fixture_client
+        except ModuleNotFoundError as exc:
+            if exc.name not in {"fastapi", "httpx"}:
+                raise
+            self.skipTest("Portal API test dependencies are unavailable")
+
+        endpoint = "/api/v1/nyc-tlc/reporting"
+        with tempfile.TemporaryDirectory() as directory:
+            data_root = Path(directory)
+            for month, day, trips in (("2024-01", "02", 2), ("2024-02", "29", 3)):
+                folder = data_root / "nyc_tlc" / f"silver_gold_{month.replace('-', '_')}"
+                folder.mkdir(parents=True)
+                manifest = {
+                    "stage": "local_unapproved_silver_gold",
+                    "period": month,
+                    "silver_rows": trips,
+                    "source_sha256": "a" * 64,
+                }
+                artifacts = {
+                    "transform_manifest_sha256": ("transform_manifest.json", json.dumps(manifest).encode()),
+                    # The reader verifies the bytes against the recorded digest.
+                    "gold_sha256": ("gold_daily_trips.parquet", b"gold fixture"),
+                    "silver_sha256": ("silver_trips.parquet", b"silver fixture"),
+                }
+                snapshot = {
+                    "stage": "local_historical_reporting_preview",
+                    "source_month": month,
+                    "source_sha256": manifest["source_sha256"],
+                    "silver_rows": trips,
+                    "daily": [{"date": f"{month}-{day}", "trip_count": trips}],
+                }
+                for digest_key, (name, content) in artifacts.items():
+                    (folder / name).write_bytes(content)
+                    snapshot[digest_key] = hashlib.sha256(content).hexdigest()
+                (folder / "reporting_preview.json").write_text(json.dumps(snapshot), encoding="utf-8")
+
+            with fixture_client(data_root) as client:
+                self.assertEqual(client.get(endpoint, headers={"Authorization": ""}).status_code, 401)
+                for role, tenant in (("viewer", TENANT), ("admin", "another-tenant")):
+                    claims = {"username": "fixture", "role": role, "tenant_id": tenant}
+                    portal = sys.modules["main"]
+                    require_user = sys.modules["auth"].require_user
+                    with patch.dict(portal.app.dependency_overrides, {require_user: lambda: claims}):
+                        self.assertEqual(client.get(endpoint, params={"month": "2024-02"}).status_code, 403)
+                january = client.get(endpoint)
+                self.assertEqual(january.status_code, 200)
+                self.assertEqual(january.json()["source_month"], "2024-01")
+                february = client.get(endpoint, params={"month": "2024-02"})
+                self.assertEqual(february.status_code, 200)
+                self.assertEqual(february.json()["tenant_id"], TENANT)
+                self.assertEqual(february.json()["daily"], [{"date": "2024-02-29", "trip_count": 3}])
+                for month in ("2024-03", "../2024-01"):
+                    self.assertEqual(client.get(endpoint, params={"month": month}).status_code, 422)
+                with patch.dict(os.environ, {"DATANEXUS_DATA_ROOT": str(data_root / "unavailable")}):
+                    self.assertEqual(client.get(endpoint, params={"month": "2024-02"}).status_code, 503)

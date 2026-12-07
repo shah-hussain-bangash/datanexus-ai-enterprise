@@ -8,6 +8,9 @@ import json
 import re
 from pathlib import Path
 
+DEFAULT_REPORTING_MONTH = "2024-01"
+REPORTING_MONTHS = frozenset({DEFAULT_REPORTING_MONTH, "2024-02"})
+
 def _sha(path):
     h=hashlib.sha256()
     with path.open("rb") as stream:
@@ -15,10 +18,10 @@ def _sha(path):
             h.update(part)
     return h.hexdigest()
 
-def read_preview(data_root, requested_month="2024-01"):
-    if requested_month!="2024-01":
-        raise ValueError("Only 2024-01 local snapshot supported")
-    folder=Path(data_root).resolve()/"nyc_tlc"/"silver_gold_2024_01"
+def read_preview(data_root, requested_month=DEFAULT_REPORTING_MONTH):
+    if requested_month not in REPORTING_MONTHS:
+        raise ValueError("Unsupported local reporting month")
+    folder = Path(data_root).resolve() / "nyc_tlc" / f"silver_gold_{requested_month.replace('-', '_')}"
     file=folder/"reporting_preview.json"
     transform=folder/"transform_manifest.json"
     gold=folder/"gold_daily_trips.parquet"

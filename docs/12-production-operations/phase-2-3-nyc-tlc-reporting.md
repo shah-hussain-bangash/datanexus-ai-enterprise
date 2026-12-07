@@ -20,4 +20,39 @@ Visit `http://127.0.0.1:13000/workspaces?domain=mobility&view=historical`. The *
 
 The reporting snapshot retains **all actual Gold dates** but separately reports `in_month_trip_count` and `outside_month_trip_count`. Gold's 35 pickup dates need not all be January. No February pickup is silently attributed to January. The amounts in `total_amount_sum` are trip total values in the source file (USD), not net business revenue.
 
+## February API verification
+
+The authenticated backend route `GET /api/v1/nyc-tlc/reporting` accepts
+`?month=2024-02` and defaults to January 2024. The month must be January or
+February 2024. An unsupported month returns 422. A supported month with missing
+or invalid local artifacts returns 503. The Portal panel and Unified Power BI
+export continue to use the January workflow.
+
+To reproduce with an isolated data root on a machine with PyArrow:
+
+```powershell
+$previewRoot = 'data/dev/portfolio-february'
+$taxiRoot = "$previewRoot/nyc_tlc"
+python -B scripts/ingest_nyc_tlc.py --year 2024 --month 2 --data-root $previewRoot
+python -B scripts/validate_nyc_tlc.py --file "$taxiRoot/yellow_tripdata_2024-02.parquet" --output "$taxiRoot/validation"
+python -B scripts/transform_nyc_tlc.py --file "$taxiRoot/yellow_tripdata_2024-02.parquet" --validation "$taxiRoot/validation/yellow_tripdata_2024-02.parquet.validation.json" --output "$taxiRoot/silver_gold_2024_02"
+python -B scripts/export_nyc_tlc_reporting.py --input "$taxiRoot/silver_gold_2024_02"
+python -B -m unittest discover -s tests -p test_nyc_tlc_reporting.py
+```
+
+Point an isolated API instance's `DATANEXUS_DATA_ROOT` at the absolute preview
+root and request February using an authorized session. Stop if any command fails.
+The files and session stay local.
+
+On 7 December 2026, the [NYC TLC source](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
+was downloaded with SHA-256
+`c76c43c18c6c6664080dd920baab4928988d5786a6b65980792ca7cd796f9f20`.
+The full scan found 3,007,526 rows. Validation and transformation reconciled
+2,966,779 accepted rows and 40,747 quarantined rows. The February API response
+matched the reporting JSON and all 33 Gold daily aggregates. It showed
+2,966,765 in-month trips across 29 days, USD 80,980,208.77 in source trip totals
+and 11,490,023.75 reported miles. The 14 accepted out-of-month rows were counted
+separately. The 29 February row contained 128,053 trips. The January API and
+Power BI export reconciliation also passed after the change.
+
 Prerequisite data source and reporting snapshot files are integrity checked. No new external connectivity, Power BI dataset, stream, licensing approval, production business signoff or 16 release controls are asserted.

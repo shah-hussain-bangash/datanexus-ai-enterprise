@@ -5,12 +5,14 @@ on:
       - 'apps/**'
       - 'docker-compose.portal*.yml'
       - 'tests/test_portal*.py'
+      - 'tests/test_nyc_tlc_reporting.py'
       - '.github/workflows/portal-contract.yml'
   pull_request:
     paths:
       - 'apps/**'
       - 'docker-compose.portal*.yml'
       - 'tests/test_portal*.py'
+      - 'tests/test_nyc_tlc_reporting.py'
       - '.github/workflows/portal-contract.yml'
 permissions:
   contents: read

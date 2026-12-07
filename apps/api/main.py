@@ -12,7 +12,7 @@ from authorization import require_local_evidence, require_permission, require_te
 from data import read_event_summary, read_events
 from source_registry import catalog as get_catalog, readiness as get_readiness
 from tlc_manifest import available_downloads
-from tlc_reporting import read_preview
+from tlc_reporting import DEFAULT_REPORTING_MONTH, REPORTING_MONTHS, read_preview
 from tlc_quality import quality_evidence
 from mta_observations import read_mta_observations
 from mta_monitor import latest_monitor
@@ -178,10 +178,15 @@ def nyc_tlc_bronze(user: dict = Depends(require_local_evidence)):
             "caveat":"Raw checksummed Parquet is NOT validated row data, Gold analytics or live data."}
 
 @app.get("/api/v1/nyc-tlc/reporting")
-def nyc_tlc_reporting(user: dict = Depends(require_local_evidence)):
+def nyc_tlc_reporting(
+    month: str = DEFAULT_REPORTING_MONTH,
+    user: dict = Depends(require_local_evidence),
+):
     tenant = require_tenant(user)
+    if month not in REPORTING_MONTHS:
+        raise HTTPException(status_code=422, detail="Unsupported local reporting month")
     try:
-        snapshot = read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"))
+        snapshot = read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"), month)
         return {"tenant_id": tenant, **snapshot}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=503, detail="Local historical reporting evidence unavailable") from exc

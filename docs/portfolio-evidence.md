@@ -83,9 +83,14 @@ the portfolio branch. Versionless historical reports remain readable.
 
 The local candidate ran `python -B -m unittest discover -s tests` on Windows with Python 3.14.8 and PyArrow 26.0.1. All 290 tests passed. `npm run lint` and `npm run build` succeeded in an isolated web image. The build reported existing CSS Autoprefixer warnings. The [Portal recovery workflow](../.github/workflows/portal-recovery.yml) runs the Docker configuration and HTTPS recovery drill in GitHub Actions. `python -B scripts/release_gate.py --json` deliberately reports **BLOCKED, 0/16** without approved target evidence.
 
+The [February follow-up](12-production-operations/phase-2-3-nyc-tlc-reporting.md#february-api-verification)
+reconciled all 33 API daily rows to Gold, including 2,966,765 in-month trips
+over 29 days. January remains the default. The follow-up candidate passed all
+291 local unit tests, including the new reporting route test.
+
 ## Remaining work
 
-- **Local engineering** — exercise a partially populated metric row in Desktop. Exercise an additional taxi month and add release coverage for its reporting API.
+- **Local engineering** — exercise a partially populated metric row in Desktop.
 - **Provider permissions** — confirm permitted reuse and retention. Keep the Dubai CSV private until its origin and rights are established.
 - **Human review** — review taxi quarantine/refund policy, the AI assistant on a fresh evaluation set, and the portfolio claim wording.
 - **Production environment** — nominate owners and establish staging and release approvals. Verify managed identity, retention, load, alert delivery and recovery against agreed service targets.
