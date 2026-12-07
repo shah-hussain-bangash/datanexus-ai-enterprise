@@ -4,6 +4,8 @@
 ## SLOs and operational ownership
 Define ingestion freshness, successful event processing, query availability, dashboard latency and AI workflow completion. Set alert thresholds after measuring baselines.
 
+The [local Portal API read benchmark](g4-portal-read-baseline.md) measures authenticated read latency and throughput with a synthetic data fixture.
+
 ## Observability
 OpenTelemetry distributed traces, structured logs with redaction, service metrics, broker lag, data quality, model evaluation and cost dashboards.
 
