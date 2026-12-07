@@ -36,6 +36,24 @@ appear in the import. Check the
 [source register](../../docs/04-data-architecture/source-register.md#provider-terms-checked-on-7-december-2026)
 before sharing a populated report or export.
 
+## Try the dashboard with fictional data
+
+From the repository root, generate an isolated demo import. This command
+uses Python's standard library and creates fictional rows for all nine
+dataset selections across the eight domains.
+
+```powershell
+python dashboards/powerbi/Update_DataNexus_Unified.py --synthetic-demo --output data/dev/portfolio-synthetic/DataNexus_Unified_Data.json
+```
+
+Open `DataNexus_Unified.pbip` in Power BI Desktop. Under **Transform data →
+Edit parameters**, set `PowerBIDataRoot` to the absolute path of the
+`data/dev/portfolio-synthetic` folder. Choose **Home → Refresh**. The
+default Taxi view and every other selection identify the figures as
+synthetic under the slicers. Try switching datasets, filtering to
+**Sample area A** or **Sample area B**, or setting a date range within
+1–7 January 2024.
+
 ## Interactive report and recent readings
 
 Open [DataNexus_Interactive_Dashboard.pbip](DataNexus_Interactive_Dashboard.pbip) in Power BI Desktop for the verified single-page overview with nine selectable reports, eight data domains, and a recent source readings table. The report uses local imports.

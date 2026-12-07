@@ -45,6 +45,15 @@ python -B -m scripts.verify_nyc_tlc_portfolio --data-root data/dev --powerbi-fil
 
 The verifier starts the real FastAPI application in process, signs in with a temporary account, and compares each daily export row to the authorized API. It also checks that anonymous, viewer and other-workspace requests are rejected. For the local Portal UI, use the [historical reporting runbook](12-production-operations/phase-2-3-nyc-tlc-reporting.md). For Desktop, keep the PBIP and its report and semantic-model folders together under a short Windows path. Set `PowerBIDataRoot` to the preview folder, select **Home > Refresh**, apply pending query changes if prompted, then choose **NYC Taxi | Jan 2024**.
 
+The [all-synthetic demo](../dashboards/powerbi/README.md#try-the-dashboard-with-fictional-data)
+uses the same dashboard with nine fictional dataset selections and no provider
+downloads. On 7 December 2026, the generator ran with Python's standard
+library against a nonexistent source directory. Power BI Desktop's local
+engine refreshed an isolated copy and returned 63 rows, seven for each
+dataset. The synthetic taxi total was 415 trips. The filtered property check
+returned two rows and seven sales for Sample area A through 4 January 2024.
+These are model checks on the fictional package. All 305 local tests passed.
+
 ## Power BI Desktop verification
 
 On 7 December 2026, a clean copy of Unified at `5a34fcc` imported the local
