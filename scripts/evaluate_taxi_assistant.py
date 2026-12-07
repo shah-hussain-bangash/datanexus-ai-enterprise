@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import sys
+from tempfile import TemporaryDirectory
 from time import perf_counter
 from unittest.mock import patch
 
@@ -99,7 +100,14 @@ def evaluate(candidate, data_root, cases):
         "DATANEXUS_ADMIN_PASSWORD_HASH": auth.hash_password(password), "DATANEXUS_ADMIN_TENANT": tenant,
     }
     results = []
-    with patch.dict(os.environ, settings), TestClient(portal.app) as client:
+    with (
+        TemporaryDirectory(prefix="taxi-assistant-eval-") as scratch,
+        patch.dict(os.environ, {
+            **settings, "DATANEXUS_OIDC_ISSUER": "",
+            "DATANEXUS_SESSION_DB": str(Path(scratch) / "sessions.sqlite3"),
+        }),
+        TestClient(portal.app) as client,
+    ):
         login = client.post("/auth/login", json={"username": username, "password": password})
         login.raise_for_status()
         headers = {"Authorization": "Bearer " + login.json()["access_token"]}

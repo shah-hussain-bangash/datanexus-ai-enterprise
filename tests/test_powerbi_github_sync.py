@@ -19,7 +19,7 @@ class PowerBISyncTests(unittest.TestCase):
             root = Path(temp)
             remote = root / "remote.git"
             state = root / "sync"
-            checkout = state / "checkout"
+            checkout = root / "seed"
             state.mkdir()
             watcher.git(root, "init", "--bare", "--initial-branch=main", str(remote))
             watcher.git(state, "clone", remote.as_posix(), str(checkout))
@@ -47,16 +47,27 @@ class PowerBISyncTests(unittest.TestCase):
             watcher.git(checkout, "add", "--", watcher.PREFIX)
             watcher.git(checkout, "commit", "-m", "Seed report fixtures")
             watcher.git(checkout, "push", "origin", "HEAD:main")
+            main = watcher.git(remote, "rev-parse", "main")
+            review = watcher.REVIEW_BRANCH
 
             page = watcher.NAME + ".Report/definition/pages/current/page.json"
             project[page] = '{"updated": true}'
             local_files = {**project, "README.md": "watcher template should stay local"}
-            with patch.object(watcher, "URL", remote.as_posix()):
+            with patch.object(watcher, "URL", remote.as_posix()), patch.dict("os.environ", {
+                "GIT_AUTHOR_NAME": "Sync Test",
+                "GIT_AUTHOR_EMAIL": "sync-test@example.test",
+                "GIT_COMMITTER_NAME": "Sync Test",
+                "GIT_COMMITTER_EMAIL": "sync-test@example.test",
+            }):
                 updated = watcher.sync(local_files, state)
+                checkout = state / "checkout-review"
+                target = checkout / watcher.PREFIX
                 self.assertEqual((target / page).read_text(encoding="utf-8"), project[page])
                 for relative, content in separate.items():
                     self.assertEqual((target / relative).read_text(encoding="utf-8"), content)
                 self.assertEqual(watcher.sync(local_files, state), updated)
+                self.assertEqual(watcher.git(remote, "rev-parse", review), updated)
+                self.assertEqual(watcher.git(remote, "rev-parse", "main"), main)
 
                 incomplete = {key: value for key, value in local_files.items() if key != page}
                 with self.assertRaisesRegex(ValueError, "missing Unified project file"):
@@ -66,4 +77,13 @@ class PowerBISyncTests(unittest.TestCase):
                 watcher.git(checkout, "commit", "-m", "Simulate a pending legacy deletion")
                 with self.assertRaisesRegex(ValueError, "only add or update Unified"):
                     watcher.sync(local_files, state)
-                self.assertEqual(watcher.git(remote, "rev-parse", "main"), updated)
+                self.assertEqual(watcher.git(remote, "rev-parse", review), updated)
+                self.assertEqual(watcher.git(remote, "rev-parse", "main"), main)
+
+                # A fresh checkout also refuses an unsafe review branch.
+                watcher.git(checkout, "push", "origin", f"HEAD:{review}")
+                bad_remote_head = watcher.git(remote, "rev-parse", review)
+                with self.assertRaisesRegex(ValueError, "only add or update Unified"):
+                    watcher.sync(local_files, root / "fresh-sync")
+                self.assertEqual(watcher.git(remote, "rev-parse", review), bad_remote_head)
+                self.assertEqual(watcher.git(remote, "rev-parse", "main"), main)

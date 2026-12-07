@@ -14,6 +14,8 @@ from source_registry import catalog as get_catalog, readiness as get_readiness
 from tlc_manifest import available_downloads
 from tlc_reporting import DEFAULT_REPORTING_MONTH, REPORTING_MONTHS, read_preview
 from tlc_quality import quality_evidence
+from metrics_assistant import answer_question
+from metrics_model_router import route_question
 from mta_observations import read_mta_observations
 from mta_monitor import latest_monitor
 from mta_alert_history import read_alert_history
@@ -199,6 +201,28 @@ def nyc_tlc_quality(user: dict = Depends(require_local_evidence)):
         return {"tenant_id": tenant, **evidence}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=503, detail="Local historical quality evidence unavailable") from exc
+
+
+class MetricsQuestion(BaseModel, extra="forbid"):
+    question: str = Field(min_length=1, max_length=160)
+
+
+@app.post("/api/v1/nyc-tlc/metrics-assistant")
+def nyc_tlc_metrics_assistant(
+    payload: MetricsQuestion,
+    response: Response,
+    user: dict = Depends(require_local_evidence),
+):
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return answer_question(
+            payload.question,
+            lambda: read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev")),
+            route=route_question,
+        )
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail="Local historical reporting evidence unavailable") from exc
+
 
 @app.get("/api/v1/mta/observations")
 def mta_observations(user: dict = Depends(require_local_evidence)):

@@ -1,12 +1,13 @@
-"""Dashboard-only, data-free Power BI project sync to the DataNexus GitHub repo."""
-import argparse,hashlib,json,os,re,shutil,subprocess,sys,time
+"""Publish data-free Unified Power BI changes to a Git review branch."""
+import argparse,hashlib,json,os,re,subprocess,sys,time
 from datetime import datetime,timezone
 from pathlib import Path,PurePosixPath
 
-URL='https://github.com/shah-hussain-bangash/DataNexus-AI-Enterprise.git'
+URL='https://github.com/shah-hussain-bangash/datanexus-ai-enterprise.git'
 PREFIX='dashboards/powerbi'
 NAME='DataNexus_Unified'
-REPO_ID='shah-hussain-bangash/DataNexus-AI-Enterprise'
+REPO_ID='shah-hussain-bangash/datanexus-ai-enterprise'
+REVIEW_BRANCH='codex/powerbi-dashboard-sync'
 IGNORED={'.pbi','.git','node_modules','__pycache__'}
 README='''# DataNexus AI - one-page Power BI dashboard
 
@@ -41,11 +42,9 @@ in-report refresh action. Dataset selection filters imported data immediately.
 
 ## Save dashboard work to GitHub
 
-Edit and save this PBIP project. The authoring computer's dashboard-only watcher
-waits for a stable save, sanitizes machine-specific paths, and pushes project
-source to this folder using existing Git credentials. Automatic uploads require
-the computer to be running and online. Unrelated repository changes are never
-staged, and force-push is never used.
+Edit and save this PBIP project. The watcher waits for a stable save, sanitizes
+machine-specific paths, and uses Git credentials to publish project changes
+to the `codex/powerbi-dashboard-sync` review branch.
 
 PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
 credentials, and logs remain local. This is editable report source, not a live
@@ -107,7 +106,10 @@ expression PowerBIDataRoot = "C:\\DataNexus-PowerBI-Local" meta [IsParameterQuer
     lineageTag: 3c8f0985-af67-459b-a2dc-3ab10f1b78da
 '''.replace('    lineageTag:','\tlineageTag:')
     model=NAME+'.SemanticModel/definition/model.tmdl'
-    files[model]+='\nref expression DataNexusRoot\nref expression PowerBIDataRoot\n'
+    for parameter in ('DataNexusRoot', 'PowerBIDataRoot'):
+        reference = f'ref expression {parameter}'
+        if reference not in (line.strip() for line in files[model].splitlines()):
+            files[model] = files[model].rstrip() + '\n\n' + reference + '\n'
     files['README.md']=README;files['.gitignore']=IGNORE
     files['Update_DataNexus_Unified.py']=(source/'Update_DataNexus_Unified.py').read_text(encoding='utf-8')
     files['PowerBI_GitHub_Sync.py']=Path(__file__).read_text(encoding='utf-8')
@@ -151,39 +153,41 @@ def verify_changes(changes):
     ):
         raise ValueError('Sync can only add or update Unified project files')
 
+def verify_review_history(checkout, revision):
+    commits = f'origin/main..{revision}'
+    if git(checkout, 'rev-list', '--merges', commits):
+        raise ValueError('Review merge commits in the Power BI sync branch')
+    for commit in git(checkout, 'rev-list', commits).splitlines():
+        verify_changes(git(checkout, 'diff', '--name-status', '--no-renames', '-z', commit+'^', commit))
+
 def sync(files,state):
     files=project_files(files)
     required={NAME+'.pbip',NAME+'.Report/definition.pbir',NAME+'.SemanticModel/definition.pbism',
               NAME+'.SemanticModel/definition/model.tmdl'}
     if not required<=files.keys():raise ValueError('Incomplete Unified project save')
-    checkout=state/'checkout'
+    checkout=state/'checkout-review'
     if not (checkout/'.git').is_dir():
         state.mkdir(parents=True,exist_ok=True)
         git(state,'clone','--single-branch','--branch','main',URL,str(checkout))
+        git(checkout,'switch','--create',REVIEW_BRANCH)
     if git(checkout,'remote','get-url','origin')!=URL:raise ValueError('Unexpected Git remote')
-    if git(checkout,'branch','--show-current')!='main':raise ValueError('Unexpected sync branch')
-    # Only this helper writes the isolated checkout. Never touch the main user checkout.
+    if git(checkout,'branch','--show-current')!=REVIEW_BRANCH:raise ValueError('Unexpected sync branch')
+    if git(checkout,'status','--porcelain=v1','-z','--untracked-files=no'):
+        raise ValueError('Review tracked changes in the sync checkout before retrying')
+
     git(checkout,'fetch','origin','main')
-    if git(checkout,'diff','--cached','--name-only','-z'):
-        raise ValueError('Review staged changes in the sync checkout before retrying')
-    # Retry a previously rejected ordinary push before creating another commit.
-    ahead=int(git(checkout,'rev-list','--count','origin/main..HEAD'))
-    if ahead:
-        if git(checkout,'rev-list','--merges','origin/main..HEAD'):
-            raise ValueError('Review pending merge commits in the sync checkout')
-        for commit in git(checkout,'rev-list','origin/main..HEAD').splitlines():
-            verify_changes(git(checkout,'diff','--name-status','--no-renames','-z',commit+'^',commit))
-        behind=int(git(checkout,'rev-list','--count','HEAD..origin/main'))
-        if behind:
-            try:git(checkout,'rebase','origin/main')
-            except Exception:
-                try:git(checkout,'rebase','--abort')
-                except Exception:pass
-                raise RuntimeError('Remote dashboard conflict; pending local commit preserved for review')
-        git(checkout,'push','origin','HEAD:main')
+    remote_ref = f'refs/heads/{REVIEW_BRANCH}'
+    tracking_ref = f'refs/remotes/origin/{REVIEW_BRANCH}'
+    remote_review = git(checkout, 'ls-remote', '--heads', 'origin', remote_ref)
+    if remote_review:
+        git(checkout, 'fetch', 'origin', f'{remote_ref}:{tracking_ref}')
+        verify_review_history(checkout, tracking_ref)
+        git(checkout, 'merge', '--ff-only', tracking_ref)
     git(checkout,'merge','--ff-only','origin/main')
-    target=(checkout/PREFIX).resolve()
-    if not target.is_relative_to(checkout.resolve()):raise ValueError('Invalid dashboard destination')
+    verify_review_history(checkout, 'HEAD')
+
+    target=checkout.resolve()/PREFIX
+    if target.resolve()!=target:raise ValueError('Invalid dashboard destination')
     for path in git(checkout,'ls-files','-z','--',PREFIX).split('\0'):
         rel=path[len(PREFIX)+1:]
         if is_project_file(rel) and rel not in files:
@@ -202,9 +206,12 @@ def sync(files,state):
     if staged:
         # Reuse the user's existing commit identity; do not store credentials.
         git(checkout,'commit','-m','feat(powerbi): sync saved dashboard project')
-        git(checkout,'push','origin','HEAD:main')
+    verify_review_history(checkout, 'HEAD')
     sha=git(checkout,'rev-parse','HEAD')
-    status(state,state='synced',commit=sha,repository=REPO_ID,scope=PREFIX,files=len(files))
+    upstream_sha = remote_review.split()[0] if remote_review else git(checkout, 'rev-parse', 'origin/main')
+    if sha != upstream_sha:
+        git(checkout, 'push', 'origin', f'HEAD:{remote_ref}')
+    status(state,state='synced',commit=sha,repository=REPO_ID,branch=REVIEW_BRANCH,scope=PREFIX,files=len(files))
     return sha
 
 def main():

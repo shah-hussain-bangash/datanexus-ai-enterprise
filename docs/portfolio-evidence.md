@@ -11,8 +11,8 @@ An analyst should be able to explain how a reported metric was produced, which r
 | NYC TLC data | January 2024 Parquet, manifest digest, full-row validation, quarantine, Silver and Gold Parquet, authenticated preview and reconciled Desktop export. See the run below. | Synthetic examples. Local Taxi Gold is not the Render data source. | Provider reuse review, rule and refund-policy review, governed persistence and a new reporting period. |
 | Streaming | Historical local Kafka → Spark → Iceberg replay at `08f3449` used a repository aviation fixture. Broker restart and checkpoint recovery preserved Gold totals while one malformed event was quarantined. The local Power BI export showed two fixture events. | Feed-health and pipeline panels are illustrative. | Authorized live provider, service durability, representative load and operational monitoring. The taxi workflow uses local batch Parquet. |
 | Identity | FastAPI guards and opt-in Keycloak/OIDC enforce signed password and OTP claims, mapped roles and tenant claims. The [4 December local rehearsal](12-production-operations/p0-p1-local-verification.md) reported 28 checks including recovery into a separate account store. The current local taxi run returned 401 for anonymous and 403 for viewer and other-workspace admin. | Public demo sign-in and synthetic workspace. | Retest MFA, lifecycle, exports and jobs against the target identity provider and tenant model. The taxi snapshot is restricted to the configured workspace admin. |
-| Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The [missing-metric check](#missing-metric-model-check) verified the model's card and detail outputs in Desktop's local engine. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | The missing-metric fixture still needs a visual check on the report canvas. Power BI Service deployment remains unverified. |
-| Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) implements an authorized Taxi Gold assistant with deterministic answers and opt-in local model intent routing. The [follow-up at `fc86dba`](#routing-follow-up) passed all 23 regression and 19 fresh cases. | AI Studio is a design demo. | Human semantic acceptance and target-environment evaluation are pending. |
+| Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The [missing-metric check](#missing-metric-model-check) verified the model outputs and the rendered mean card. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | Power BI Service deployment remains unverified. |
+| Bounded AI | The integrated Taxi Gold assistant reuses the reviewed [PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) implementation with the portfolio API's local-evidence permission. It computes results and citations deterministically and offers opt-in local model intent routing. See the [routing checks](#routing-follow-up). | AI Studio is a design demo. | Human semantic acceptance and target-environment evaluation are pending. |
 | Reliability | [Performance PR #46](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/46), [alerts PR #47](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/47) and [recovery PR #49](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/49) contain local benchmarks, process-local alert tests and Docker recovery drills. The recovery workflow also completed in GitHub Actions on the PR. | Deployed sign-in and Studio navigation were checked on 7 December. | Deployed workload baselines, external alert delivery, target recovery objectives and release sign-off. |
 | Capability catalogue | The catalogue groups 72 designs and acceptance criteria. Security Center role selection is illustrative. | Browsable design previews. | Feature-specific acceptance and independent review before implementation claims. |
 
@@ -72,7 +72,13 @@ measures returned **5** sales, **AED 8.00M** in sample value and **2** fixture
 groups. The mean measure and detail field were blank, and the mean card's
 measure returned `--`. A date-grouped query confirmed the same missing-mean
 behavior on both days while preserving the three and two sales respectively.
-The report window was unavailable for a visual check of this fixture.
+
+A separate Desktop visual check reopened a clean report copy with the synthetic
+dataset preselected, refreshed the same fixture, and applied pending query
+changes. The canvas showed **5** sample sales, **AED 8.00M**, **2** fixture
+groups and `--` under **Sample mean**. The visible 1 November detail row had
+an empty **Average / Peak** cell while showing three sales and AED 4.80M.
+The date-grouped model query covers both fixture rows.
 
 To reproduce, copy the report and model to a short local path, put the modified
 JSON in a separate fixture folder, and set the copy's `PowerBIDataRoot` to that
@@ -205,7 +211,40 @@ python -B scripts/evaluate_taxi_assistant.py --suite fresh --candidate ../github
 
 ## Remaining work
 
-- **Local engineering** — visually confirm the missing-metric fixture on the Desktop report canvas.
 - **Provider permissions** — confirm permitted reuse and retention. Keep the Dubai CSV private until its origin and rights are established.
 - **Human review** — review taxi quarantine/refund policy, the AI assistant on a fresh evaluation set, and the portfolio claim wording.
 - **Production environment** — nominate owners and establish staging and release approvals. Verify managed identity, retention, load, alert delivery and recovery against agreed service targets.
+
+## Portfolio release review
+
+[Draft PR #50](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/50)
+is the integration candidate against `main` at `7d331df`. Its ancestry contains
+the exact heads below. Once approved, these changes can be accepted through
+that single PR.
+
+| Candidate | Relationship to the integration |
+| --- | --- |
+| #44 and #45 | #45 contains #44's single-page contract and adds the public refresh command. Both heads are ancestors of #50. |
+| #48 | The restore commit recovered the 57 original blobs. #50 contains all 57 paths. Fifty-six retain the original blobs, and the overview exporter incorporates the reviewed refresh changes. |
+| #46 and #47 | Both branches include #48, and #50 contains both heads. The older stacked #11 and #12 cover related work against different bases. |
+| #49 | The local configuration and recovery rehearsal contains #48. #50 contains its head. The older stacked #15 is its predecessor. |
+| #35 and its #6 base | The branch uses an older Portal baseline. #50 adopts the reviewed assistant files and binds the endpoint to the current local-evidence guard. |
+| #42 | Render sign-in candidate targeting `deploy/render-demo`. It stays outside this local release. |
+
+The authoring watcher was paused and its replacement uses a review-only
+branch. The replacement was installed on the authoring computer with the
+previous script backed up. Automatic publishing is still paused. The existing
+local report produced 52 sanitized project and support
+files, including all 48 Unified project files tracked by this release. Against
+a disposable remote seeded with the integrated Power BI folder, it published
+one allowed change, preserved `main`, and published no duplicate commit on
+repeat. The automated checks also rejected a missing tracked Unified file and
+deletion commits from both the local checkout and an incoming review branch.
+
+The integrated API passed all 23 assistant regression cases and all 19 fresh
+cases against the real local model and January Gold. The route also denied a
+viewer and an administrator from another workspace before either routing or
+snapshot access. All 303 local repository tests passed.
+
+Provider rights, independent review and target-environment release controls
+remain open. Release status is **BLOCKED, 0/16**.
