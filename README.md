@@ -2,6 +2,8 @@
 
 DataNexus turns fragmented transport and environmental snapshots into reporting that an analyst can trace to the original source. I built and tested the data checks, quarantine and aggregation steps, authenticated Portal reads, and a one-page Power BI report.
 
+For a quick project overview, open the [one-page recruiter handout](docs/DataNexus_Recruiter_Handout.pdf).
+
 [Open the hosted sign-in demo](https://datanexus-demo.onrender.com/sign-in) and select **Launch live demo**. The hosted Portal uses synthetic examples. To reproduce the real-data workflow, use the local instructions in the [portfolio case study](docs/portfolio-evidence.md).
 
 Public manual sign-in uses username `demo` and password `DataNexus-Preview-2026`.
