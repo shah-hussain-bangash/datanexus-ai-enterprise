@@ -2,9 +2,12 @@
 
 DataNexus turns fragmented transport and environmental snapshots into reporting that an analyst can trace to the original source. I built and tested the data checks, quarantine and aggregation steps, authenticated Portal reads, and a one-page Power BI report.
 
-For a quick project overview, open the [one-page recruiter handout](docs/DataNexus_Recruiter_Handout.pdf).
+## Try DataNexus
 
-[Open the hosted sign-in demo](https://datanexus-demo.onrender.com/sign-in) and select **Launch live demo**. The hosted Portal uses synthetic examples. To reproduce the real-data workflow, use the local instructions in the [portfolio case study](docs/portfolio-evidence.md).
+- [Open the hosted Portal sign-in](https://datanexus-demo.onrender.com/sign-in) and select **Launch live demo** to explore the Portal with synthetic examples.
+- [Download the standalone Power BI demo](https://raw.githubusercontent.com/shah-hussain-bangash/datanexus-ai-enterprise/e1a8493bc9965fc61eda46cb89891ea438da28e4/dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip). Extract the ZIP, open `DataNexus_Synthetic_Standalone.pbip` in Power BI Desktop, and choose **Home → Refresh**. The one-page report includes nine fictional dataset selections across eight domains.
+- [Open the one-page recruiter handout](docs/DataNexus_Recruiter_Handout.pdf) for an overview and a report screenshot.
+- [Read the verification evidence and reproduction steps](docs/portfolio-evidence.md) for the local workflow, including actual NYC Taxi reconciliation and the assistant evaluation.
 
 Public manual sign-in uses username `demo` and password `DataNexus-Preview-2026`.
 
