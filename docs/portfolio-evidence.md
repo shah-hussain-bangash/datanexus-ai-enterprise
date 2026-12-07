@@ -11,7 +11,7 @@ An analyst should be able to explain how a reported metric was produced, which r
 | NYC TLC data | January 2024 Parquet, manifest digest, full-row validation, quarantine, Silver and Gold Parquet, authenticated preview and reconciled Desktop export. See the run below. | Synthetic examples. Local Taxi Gold is not the Render data source. | Provider reuse review, rule and refund-policy review, governed persistence and a new reporting period. |
 | Streaming | Historical local Kafka → Spark → Iceberg replay at `08f3449` used a repository aviation fixture. Broker restart and checkpoint recovery preserved Gold totals while one malformed event was quarantined. The local Power BI export showed two fixture events. | Feed-health and pipeline panels are illustrative. | Authorized live provider, service durability, representative load and operational monitoring. The taxi workflow uses local batch Parquet. |
 | Identity | FastAPI guards and opt-in Keycloak/OIDC enforce signed password and OTP claims, mapped roles and tenant claims. The [4 December local rehearsal](12-production-operations/p0-p1-local-verification.md) reported 28 checks including recovery into a separate account store. The current local taxi run returned 401 for anonymous and 403 for viewer and other-workspace admin. | Public demo sign-in and synthetic workspace. | Retest MFA, lifecycle, exports and jobs against the target identity provider and tenant model. The taxi snapshot is restricted to the configured workspace admin. |
-| Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | Verify an imported row with missing metric values in Desktop. Power BI Service deployment remains unverified. |
+| Reporting | Unified Desktop offers nine selections across eight domains on one page. The [7 December Desktop check](#power-bi-desktop-verification) refreshed a clean copy, reconciled the taxi display, and exercised dataset, date and region filters. The [missing-metric check](#missing-metric-model-check) verified the model's card and detail outputs in Desktop's local engine. The Interactive report is a separate source coverage and recent readings view. | Power BI Studio navigation was verified. Publishing and real-data export were unavailable. | The missing-metric fixture still needs a visual check on the report canvas. Power BI Service deployment remains unverified. |
 | Bounded AI | [Separate PR #35](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/35) at `3a5fcff` implements an authorized, cited Taxi Gold assistant with deterministic answers and opt-in local model intent routing. Eleven focused tests passed on 7 December. Historical PR evidence reports eight API development cases with Qwen3 8B. | AI Studio is a design demo. | Evaluate new held-out questions for citation support, numerical and language quality, prompt injection and permissions. Human semantic acceptance is pending. |
 | Reliability | [Performance PR #46](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/46), [alerts PR #47](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/47) and [recovery PR #49](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/49) contain local benchmarks, process-local alert tests and Docker recovery drills. The recovery workflow also completed in GitHub Actions on the PR. | Deployed sign-in and Studio navigation were checked on 7 December. | Deployed workload baselines, external alert delivery, target recovery objectives and release sign-off. |
 | Capability catalogue | The catalogue groups 72 designs and acceptance criteria. Security Center role selection is illustrative. | Browsable design previews. | Feature-specific acceptance and independent review before implementation claims. |
@@ -62,6 +62,39 @@ This was an imported snapshot refreshed in Desktop.
 
 ![Power BI Desktop report canvas showing three fictional Dubai sales through 1 November 2026](assets/powerbi/unified-desktop-synthetic-filter.png)
 
+### Missing-metric model check
+
+On 7 December 2026, the local Power BI Desktop engine reprocessed the model of an
+isolated copy at `649d4da`. Its input contained only the two fictional Dubai
+preview rows, with `AverageTotal` set to JSON null and `AverageWeight` set to
+zero on each row. The import marked all three model tables ready. The existing
+measures returned **5** sales, **AED 8.00M** in sample value and **2** fixture
+groups. The mean measure and detail field were blank, and the mean card's
+measure returned `--`. A date-grouped query confirmed the same missing-mean
+behavior on both days while preserving the three and two sales respectively.
+The report window was unavailable for a visual check of this fixture.
+
+To reproduce, copy the report and model to a short local path, put the modified
+JSON in a separate fixture folder, and set the copy's `PowerBIDataRoot` to that
+folder. Refresh the copy and run the query in its DAX Query View or against its
+local model.
+
+```dax
+EVALUATE
+CALCULATETABLE (
+    ROW (
+        "Imported rows", COUNTROWS ( Daily ),
+        "Sales card", [KPI 1],
+        "Value card", [KPI 2],
+        "Mean is blank", ISBLANK ( [Average] ),
+        "Mean card", [KPI 3],
+        "Groups card", [KPI 4],
+        "Presentation detail", [Detail 3]
+    ),
+    Datasets[ID] = "property"
+)
+```
+
 ## Measurements and failure checks
 
 The TLC manifest records acquisition on **25 November 2026 UTC**.
@@ -90,7 +123,7 @@ over 29 days. January remains the default. The follow-up candidate passed all
 
 ## Remaining work
 
-- **Local engineering** — exercise a partially populated metric row in Desktop.
+- **Local engineering** — visually confirm the missing-metric fixture on the Desktop report canvas.
 - **Provider permissions** — confirm permitted reuse and retention. Keep the Dubai CSV private until its origin and rights are established.
 - **Human review** — review taxi quarantine/refund policy, the AI assistant on a fresh evaluation set, and the portfolio claim wording.
 - **Production environment** — nominate owners and establish staging and release approvals. Verify managed identity, retention, load, alert delivery and recovery against agreed service targets.
