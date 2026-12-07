@@ -120,3 +120,9 @@ On December 7, 2026, the local HTTPS drill verified the certificate and
 confirmed that sign-in set a `Secure`, `HttpOnly`, `SameSite=Strict` session
 cookie. The same session read the restored tenant event in
 1.452 seconds. Only the local HTTPS proxy had a published port.
+
+The [Portal recovery rehearsal workflow](../../.github/workflows/portal-recovery.yml)
+runs the configuration rollback and HTTPS database restore on relevant pull
+requests. The HTTPS step checks the signed-in session and tenant data after
+restoration. A final step checks that the rehearsal containers and network
+were removed.

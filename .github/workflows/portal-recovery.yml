@@ -1,0 +1,62 @@
+name: Portal recovery rehearsal
+
+on:
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'scripts/rehearse_portal_*rollback.py'
+      - '.github/workflows/portal-recovery.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build local API and production-mode web images
+        shell: bash
+        run: |
+          docker build --file apps/api/Dockerfile --tag datanexus-recovery-api:ci .
+          docker build --file apps/web/Dockerfile --tag datanexus-recovery-web-base:ci .
+          docker build --tag datanexus-recovery-web:ci - <<'DOCKERFILE'
+          FROM datanexus-recovery-web-base:ci
+          RUN npm run build
+          CMD ["npm","run","start"]
+          DOCKERFILE
+          docker pull nginx:alpine
+      - name: Verify configuration rollback and HTTPS data recovery
+        shell: bash
+        run: |
+          test_dir="$(mktemp -d)"
+          trap 'rm -f -- "$test_dir/localhost.crt" "$test_dir/localhost.key" && rmdir -- "$test_dir"' EXIT
+          openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
+            -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1' \
+            -addext 'basicConstraints=critical,CA:TRUE' \
+            -addext 'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign' \
+            -out "$test_dir/localhost.crt" -keyout "$test_dir/localhost.key"
+          api_id="$(docker image inspect --format '{{.Id}}' datanexus-recovery-api:ci)"
+          web_id="$(docker image inspect --format '{{.Id}}' datanexus-recovery-web:ci)"
+          proxy_id="$(docker image inspect --format '{{.Id}}' nginx:alpine)"
+          python -B -m scripts.rehearse_portal_config_rollback --image-id "$api_id"
+          python -B -m scripts.rehearse_portal_web_rollback \
+            --web-image-id "$web_id" --api-image-id "$api_id" \
+            --tls-proxy-image-id "$proxy_id" --tls-certificate "$test_dir/localhost.crt" \
+            --tls-key "$test_dir/localhost.key"
+      - name: Verify rehearsal cleanup
+        if: always()
+        shell: bash
+        run: |
+          config_containers="$(docker ps -aq --filter label=org.datanexus.rehearsal=portal-config-rollback)"
+          web_containers="$(docker ps -aq --filter label=org.datanexus.rehearsal=portal-web-rollback)"
+          web_networks="$(docker network ls -q --filter label=org.datanexus.rehearsal=portal-web-rollback)"
+          test -z "$config_containers$web_containers$web_networks"
