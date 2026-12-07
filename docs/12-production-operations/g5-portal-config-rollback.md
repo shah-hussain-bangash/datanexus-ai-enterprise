@@ -90,3 +90,33 @@ In the December 7, 2026 storage drill, the backup checksum matched and the
 restored Portal returned one event for the signed-in tenant. Recovery took
 1.498 seconds from detecting unavailable data to verifying data and identity
 through the web entry point. This drill uses synthetic SQLite data.
+
+### HTTPS and session cookie rehearsal
+
+For HTTPS, use a production-mode Next.js image. The Portal Dockerfile starts
+in development mode by default. Build the web base and extend it for the drill.
+
+```powershell
+docker build --file apps/web/Dockerfile --tag datanexus-web-rollback:local .
+@'
+FROM datanexus-web-rollback:local
+RUN npm run build
+CMD ["npm","run","start"]
+'@ | docker build --tag datanexus-web-rollback-prod:local -
+docker pull nginx:alpine
+$web = docker image inspect --format '{{.Id}}' datanexus-web-rollback-prod:local
+$proxy = docker image inspect --format '{{.Id}}' nginx:alpine
+```
+
+Use a temporary loopback certificate and key for `127.0.0.1`, with the IP in
+the certificate's subject alternative name. Supply the PEM files and image IDs
+to the runner. The certificate is trusted only by this test client.
+
+```powershell
+python -m scripts.rehearse_portal_web_rollback --web-image-id $web --api-image-id $api --tls-proxy-image-id $proxy --tls-certificate local.crt --tls-key local.key
+```
+
+On December 7, 2026, the local HTTPS drill verified the certificate and
+confirmed that sign-in set a `Secure`, `HttpOnly`, `SameSite=Strict` session
+cookie. The same session read the restored tenant event in
+1.452 seconds. Only the local HTTPS proxy had a published port.

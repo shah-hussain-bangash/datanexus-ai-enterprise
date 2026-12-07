@@ -1,15 +1,17 @@
 """Verify Portal API rollback through the persistent Next.js web entry point."""
 
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from hashlib import sha256
 from http.cookiejar import CookieJar
 from ipaddress import IPv4Network
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
 import socket
 import sqlite3
+import ssl
 import subprocess
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -79,11 +81,38 @@ def api_container(image, network, settings, directory):
     )
 
 
-def loopback_origin():
+def loopback_origin(*, tls):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    return port, f"http://127.0.0.1:{port}"
+    scheme = "https" if tls else "http"
+    return port, f"{scheme}://127.0.0.1:{port}"
+
+
+def tls_proxy_container(image, network, directory, port, certificate, private_key):
+    directory.mkdir()
+    copyfile(certificate, directory / "localhost.crt")
+    copyfile(private_key, directory / "localhost.key")
+    (directory / "default.conf").write_text("""
+server {
+    listen 8443 ssl;
+    ssl_certificate /etc/nginx/conf.d/localhost.crt;
+    ssl_certificate_key /etc/nginx/conf.d/localhost.key;
+    location / {
+        proxy_pass http://portal-web:3000;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+""", encoding="utf-8")
+    return running_container(
+        image, network, {}, "--publish", f"127.0.0.1:{port}:8443",
+        "--mount", f"type=bind,source={directory},target=/etc/nginx/conf.d,readonly",
+    )
+
+
+def session_cookie(cookies):
+    return next((cookie for cookie in cookies if cookie.name == "datanexus_session"), None)
 
 
 def fetch(opener, origin, path, payload=None):
@@ -137,14 +166,26 @@ def web_probe(opener, origin, *, configured):
     return result
 
 
-def rehearse(web_image, api_image, *, subnet=None):
+def rehearse(web_image, api_image, *, subnet=None, tls_proxy_image=None,
+             tls_certificate=None, tls_key=None):
     web_image, api_image = map(local_image_id, (web_image, api_image))
+    tls = tls_proxy_image is not None
+    if any(value is not None for value in (tls_proxy_image, tls_certificate, tls_key)) and not all(
+        value is not None for value in (tls_proxy_image, tls_certificate, tls_key)
+    ):
+        raise ValueError("Supply the TLS proxy image, certificate and private key together")
+    if tls:
+        tls_proxy_image = local_image_id(tls_proxy_image)
     password, credentials = fixture_credentials(api_image)
     good = {**credentials, "DATANEXUS_SQLITE_PATH": "/rollback-data/aviation.sqlite3"}
     candidate = {**good, "DATANEXUS_SQLITE_PATH": "/rollback-data/missing.sqlite3"}
     cookies = CookieJar()
-    opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies))
-    port, origin = loopback_origin()
+    handlers = [ProxyHandler({}), HTTPCookieProcessor(cookies)]
+    if tls:
+        from urllib.request import HTTPSHandler
+        handlers.append(HTTPSHandler(context=ssl.create_default_context(cafile=str(tls_certificate))))
+    opener = build_opener(*handlers)
+    port, origin = loopback_origin(tls=tls)
     web_env = {"API_INTERNAL_URL": "http://api:8000", "DATANEXUS_PUBLIC_ORIGIN": origin}
 
     with TemporaryDirectory(prefix="datanexus-web-rollback-") as directory, bridge_network(subnet) as network:
@@ -156,7 +197,12 @@ def rehearse(web_image, api_image, *, subnet=None):
         seed_events(live)
         copy_database(live / database, backup)
         backup_checksum = sha256(backup.read_bytes()).digest()
-        with running_container(web_image, network, web_env, "--publish", f"127.0.0.1:{port}:3000"):
+        with ExitStack() as web:
+            options = ("--network-alias=portal-web",) if tls else ("--publish", f"127.0.0.1:{port}:3000")
+            web.enter_context(running_container(web_image, network, web_env, *options))
+            if tls:
+                web.enter_context(tls_proxy_container(tls_proxy_image, network, root / "tls",
+                                                     port, tls_certificate, tls_key))
             with api_container(api_image, network, good, live) as api:
                 if docker("port", api):
                     raise RuntimeError("The API should have no host port bindings")
@@ -165,10 +211,14 @@ def rehearse(web_image, api_image, *, subnet=None):
                                  {"username": USERNAME, "password": password})
                 if login != {"ok": True}:
                     raise RuntimeError("Unexpected web sign-in response")
-                original_session = next((cookie.value for cookie in cookies
-                                         if cookie.name == "datanexus_session"), None)
-                if not original_session:
+                original_session = session_cookie(cookies)
+                if original_session is None or not original_session.value:
                     raise RuntimeError("The web portal did not issue a session cookie")
+                if tls and not (
+                    original_session.secure and original_session.has_nonstandard_attr("HttpOnly")
+                    and str(original_session.get_nonstandard_attr("SameSite")).lower() == "strict"
+                ):
+                    raise RuntimeError("HTTPS sign-in did not issue the expected secure session cookie")
                 baseline = web_probe(opener, origin, configured=True)
 
             with api_container(api_image, network, candidate, live):
@@ -179,9 +229,8 @@ def rehearse(web_image, api_image, *, subnet=None):
             with api_container(api_image, network, good, restored_data):
                 restored = web_probe(opener, origin, configured=True)
                 elapsed = monotonic() - started
-                current_session = next((cookie.value for cookie in cookies
-                                        if cookie.name == "datanexus_session"), None)
-                if current_session != original_session:
+                current_session = session_cookie(cookies)
+                if current_session is None or current_session.value != original_session.value:
                     raise RuntimeError("The session cookie changed during rollback")
             if sha256(backup.read_bytes()).digest() != backup_checksum:
                 raise RuntimeError("The recovery drill changed the source backup")
@@ -197,6 +246,8 @@ def rehearse(web_image, api_image, *, subnet=None):
         "session_reused_after_rollback": True,
         "backup_restored_to_separate_directory": True,
         "restored_database_integrity_verified": True,
+        "https_verified": tls,
+        "secure_session_cookie_verified": tls,
         "seconds_from_rejection_to_verified_recovery": round(elapsed, 3),
     }
 
@@ -206,9 +257,14 @@ def main():
     parser.add_argument("--web-image-id", required=True)
     parser.add_argument("--api-image-id", required=True)
     parser.add_argument("--subnet", type=IPv4Network, help="Unused private Docker subnet if the default pools are full.")
+    parser.add_argument("--tls-proxy-image-id", help="Local NGINX image ID for the HTTPS variant.")
+    parser.add_argument("--tls-certificate", type=Path, help="Trusted localhost test certificate in PEM format.")
+    parser.add_argument("--tls-key", type=Path, help="Private key for the localhost test certificate.")
     args = parser.parse_args()
     try:
-        result = rehearse(args.web_image_id, args.api_image_id, subnet=args.subnet)
+        result = rehearse(args.web_image_id, args.api_image_id, subnet=args.subnet,
+                          tls_proxy_image=args.tls_proxy_image_id,
+                          tls_certificate=args.tls_certificate, tls_key=args.tls_key)
     except subprocess.CalledProcessError as exc:
         parser.exit(1, f"Docker {exc.cmd[1]} failed (exit {exc.returncode}).\n")
     except (OSError, RuntimeError, ValueError, KeyError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
