@@ -137,6 +137,62 @@ forecast origin at the final training date. TLC publishes monthly, so there
 is no evidence the corresponding inputs were available at that daily decision
 time. Keep #39 separate until the benchmark scope and limitations are reviewed.
 
+### Forecast baseline review
+
+On 12 December 2026, the evaluator and test file matched their GitHub blobs
+at `127bcb707a8bd489d4ea133823b810e5d7d5772c` after normalizing Windows
+line endings. All six focused tests passed, and all four reports reproduced
+byte for byte from the local snapshots generated in the clean-checkout run.
+The preview hashes for January, February and March were
+`978b43f42412b8b93c5870880f688feb3a8aff90acc7840091b896b8498db312`,
+`418d0f26d5a0d6196af26f89370b77a5631492ffc36bdd8bed1411abeed4571b`
+and `316bb5c62789b5ef5fae4ca939453edb26a6aa50c480a8eb13a9f2813244ba02`.
+
+The review checked each scored date and actual against its source month.
+Forecasts used only entries through the reported training end. The current
+seasonal baseline reuses the last observed count for each weekday, while
+the last-observation baseline repeats the final training count. The
+additional retrospective comparison uses the arithmetic mean of all
+training counts for the forecast day's weekday. It keeps predictions
+unrounded until scoring.
+
+To repeat the comparison, run the four existing evaluator commands above.
+For each report, use its `months` entries when present and each month's
+`folds` when present. A single-window report is itself a fold. Use
+`training.start` through `training.end` from the training month's daily
+preview to compute each weekday mean. Group `holdout_rows` by calendar day
+type and by days elapsed since `training.end`. Calculate WAPE for each group
+as 100 times the sum of absolute errors divided by the sum of actual trips.
+
+| Scored window or cohort | Days | Seven-day seasonal WAPE | Last-observation WAPE | Weekday-mean WAPE |
+| --- | ---: | ---: | ---: | ---: |
+| January final week | 7 | 3.58% | 7.22% | 6.36% |
+| January expanding windows | 21 | 6.20% | 9.50% | 8.11% |
+| January and February pooled | 42 | 8.51% | 12.97% | 8.35% |
+| Pooled weekdays | 30 | 8.90% | 13.38% | 8.69% |
+| Pooled weekends | 12 | 7.53% | 11.96% | 7.49% |
+| Pooled horizons 1–3 | 18 | 4.50% | 9.44% | 4.65% |
+| Pooled horizons 4–7 | 24 | 11.71% | 15.79% | 11.30% |
+| February origin and March 1–7 | 7 | 7.80% | 14.62% | 9.50% |
+
+The seven-day baseline had lower WAPE in three of the four reported
+comparisons. The weekday mean was 0.17 percentage points lower on the
+pooled window using unrounded scores. These comparisons overlap.
+The seven-day baseline's six pooled fold scores ranged from 3.58% to
+12.00%, and its January weekend WAPE was 9.83% versus 9.41% for the
+last-observation baseline across six days. The fold range describes
+observed variation. The review did not estimate a prediction interval or
+test an untouched period.
+
+GitHub’s test merge for #39 against `main` at `7d331df` and a local merge
+simulation both produced tree `9da8bf9c7ee2889e03ce105b48a786bdf4393461`.
+A local merge simulation with the portfolio draft at `bf16e32` also
+completed cleanly. The forecast remains a separate retrospective case
+study. The next forecast milestone is a prespecified evaluation on
+as-yet-unexamined chronological data with documented input availability
+at each decision timestamp. The monthly archives used here do not
+establish operational daily input availability.
+
 ## Standalone Power BI Desktop acceptance
 
 On 12 December 2026, a fresh extraction from draft revision
