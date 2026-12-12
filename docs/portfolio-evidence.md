@@ -290,6 +290,37 @@ python -B scripts/evaluate_taxi_assistant.py --suite regression --candidate ../g
 python -B scripts/evaluate_taxi_assistant.py --suite fresh --candidate ../github-p2-model-routing --data-root data/dev
 ```
 
+## Recruiter download audit
+
+On 12 December 2026, the recruiter artifacts were checked against the
+[source register](04-data-architecture/source-register.md) at draft
+PR #50 revision `0f2ff7520d98c419c6771a33d006746a667d6421`. Both pinned
+files returned HTTP 200 without signing in and matched the tracked files.
+The same paths on `main` returned HTTP 404. Use the pinned links while
+the portfolio candidate is under review.
+
+| Artifact | Verified contents and scope |
+| --- | --- |
+| [Standalone Power BI ZIP](https://raw.githubusercontent.com/shah-hussain-bangash/datanexus-ai-enterprise/e1a8493bc9965fc61eda46cb89891ea438da28e4/dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip) | The 49-member archive contains the PBIP entry point, report and model definitions, and the quick-start instructions. All 63 embedded rows match the fictional generator, with seven each for taxi, MTA, aviation, weather, coastal water, river flow, seismic events, energy and property. They use 1–7 January 2024 and Sample area A/B. The model reads the embedded data. The report definitions include the default Taxi selection and no bookmark files. |
+| [Recruiter PDF](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/blob/c525f17dca74da3d56494f4e44c439b2b9b88f05/docs/DataNexus_Recruiter_Handout.pdf) | The one-page PDF shows a different fictional Dubai date-filter fixture from November 2026. Its 2,926,979 taxi trips refer to the measured January 2024 NYC TLC case study. The two PDF annotations point to the pinned ZIP and its Desktop evidence. |
+| [Hosted Portal sign-in](https://datanexus-demo.onrender.com/sign-in) | The public page returned HTTP 200 and contained the sign-in and demo launch controls. This check covered the public entry page. The hosted experience is a separate deployment track. |
+
+The ZIP rebuilt byte for byte with the Python standard library. The
+archive scan found no input data files, external data connectors or
+machine-specific data paths. The operator-supplied Dubai rows and other
+provider-derived rows were absent from the ZIP. The separate Unified
+`--public-preview` export substitutes fictional Dubai rows but can still
+carry other provider-derived data.
+
+- ZIP SHA-256 `19a1981dbfdbe57fe60476062e12a57d51783bca97474ab68e7b88d22f18edb8`
+- PDF SHA-256 `7bef96e40fcd5f8ee3806f1f401e28d9dcc755adda2caa34df5ed4336c7b2f75`
+
+The audit passed all five tests in
+`tests/test_powerbi_unified_export.py` and rendered the PDF page to verify
+the screenshot and labels. The Desktop acceptance linked in the PDF is a
+previous run for the pinned ZIP. Provider approval and retention decisions
+for other outward-facing data uses remain open.
+
 ## Remaining work
 
 - **Provider permissions** — confirm permitted reuse and retention. Keep the Dubai CSV private until its origin and rights are established.

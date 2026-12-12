@@ -38,9 +38,9 @@ before sharing a populated report or export.
 
 ## Try the dashboard with fictional data
 
-To try the demo without cloning the repository or installing Python, open the
-[standalone demo ZIP](demo/DataNexus_PowerBI_Synthetic_Demo.zip) and select
-**Download raw file**. Extract it to a short folder path and open
+To try the demo without cloning the repository or installing Python, use the
+[pinned standalone demo ZIP](https://raw.githubusercontent.com/shah-hussain-bangash/datanexus-ai-enterprise/e1a8493bc9965fc61eda46cb89891ea438da28e4/dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip).
+Extract it to a short folder path and open
 `DataNexus_Synthetic_Standalone.pbip` in Power BI Desktop. The fictional data
 is embedded in the model. Choose **Home → Refresh** if prompted. There is no
 folder parameter, separate data file, or sign-in. See `START_HERE.txt` for a
