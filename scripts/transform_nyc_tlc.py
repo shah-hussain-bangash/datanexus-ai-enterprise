@@ -24,6 +24,8 @@ def verify_validation(source, report_path):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     if not isinstance(report, dict):
         raise ValueError("Phase 2.1 validation report malformed")
+    if report.get("schema_version", 1) != 1:
+        raise ValueError("Unsupported validation report schema version")
     manifest = _load_manifest(source.with_name(source.name + ".manifest.json"))
     checksum = _validate_identity(source, manifest)
     expected = {
@@ -164,6 +166,7 @@ def transform(source_file, validation_file, output_dir, batch_size=16384):
             raise ValueError("Gold aggregation does not reconcile with Silver")
         summary = {
             "stage": "local_unapproved_silver_gold",
+            "schema_version": 1,
             "source": "nyc_tlc_yellow_taxi",
             "period": report["period"],
             "source_file": source.name,
@@ -172,20 +175,32 @@ def transform(source_file, validation_file, output_dir, batch_size=16384):
             "silver_rows": accepted,
             "quarantined_rows": rejected,
             "gold_days": len(daily),
+            "daily_trip_counts": {row["pickup_date"].isoformat(): row["trip_count"] for row in daily},
+            "daily_reporting_values": {
+                row["pickup_date"].isoformat(): {
+                    "distance_sum": round(row["trip_distance_sum"], 2),
+                    "total_amount_sum": round(row["total_amount_sum"], 2),
+                }
+                for row in daily
+            },
             "rejection_reasons": dict(sorted(reasons.items())),
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
             "approved_snapshot": None, "license_review": "pending",
             "published_reporting": False, "enterprise_accepted": False,
             "caveat": "Local prototype artifacts only. No live service, tenant access policy, or release approval.",
         }
-        (staging / "transform_manifest.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        (staging / "transform_manifest.json").write_text(
+            json.dumps(summary, sort_keys=True, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+        )
         staging.rename(output)
         return summary
     finally:
-        if writer is not None:
-            writer.close()
-        if staging.exists():
-            shutil.rmtree(staging)
+        try:
+            if writer is not None:
+                writer.close()
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
 
 
 def main():

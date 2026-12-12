@@ -1,0 +1,36 @@
+table EnergyRecent
+	lineageTag: 0f6a1b77-2c22-43a8-9b1d-86c840b3f2a1
+
+	column respondent
+		dataType: string
+		lineageTag: fd8a33bb-5e44-4d17-9181-7266f89cf3ac
+		summarizeBy: none
+		sourceColumn: respondent
+
+	column hour_ending_utc
+		dataType: string
+		lineageTag: f175bab5-12f1-4fff-9747-adf6c72cec60
+		summarizeBy: none
+		sourceColumn: hour_ending_utc
+
+	column demand_mw
+		dataType: double
+		lineageTag: 8ee76666-5ee6-43ab-9e34-99394f2bc4b1
+		summarizeBy: none
+		sourceColumn: demand_mw
+
+	column imported_at_utc
+		dataType: string
+		lineageTag: 2368467d-e96d-422f-9e5c-ca19da905fa7
+		summarizeBy: none
+		sourceColumn: imported_at_utc
+
+	partition EnergyRecent = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Record.FieldOrDefault(Inventory, "energy_recent", {}),
+				    Rows = Table.FromRecords(Raw, type table [respondent=text, hour_ending_utc=text, demand_mw=number, imported_at_utc=text])
+				in
+				    Rows

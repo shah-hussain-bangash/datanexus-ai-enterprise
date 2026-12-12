@@ -1,0 +1,78 @@
+table CoastalRecent
+	lineageTag: ec9edb7b-4659-475e-9b21-10f42553d500
+
+	column station_id
+		dataType: string
+		lineageTag: baf429f4-7ed8-4a85-b591-4bc5b6477e7e
+		summarizeBy: none
+		sourceColumn: station_id
+
+	column time_utc
+		dataType: string
+		lineageTag: f2fbd971-cff4-4198-bb66-cce3eaacac3e
+		summarizeBy: none
+		sourceColumn: time_utc
+
+	column height_m
+		dataType: double
+		lineageTag: 31774f8d-7fb6-4b17-af5d-53c9b1b42a4b
+		summarizeBy: none
+		sourceColumn: height_m
+
+	column sigma_m
+		dataType: double
+		lineageTag: fbf6551a-d891-4ed9-8d3e-d991211547a8
+		summarizeBy: none
+		sourceColumn: sigma_m
+
+	column datum
+		dataType: string
+		lineageTag: 929129a7-eb73-4412-b936-29a4f87e1eb4
+		summarizeBy: none
+		sourceColumn: datum
+
+	column quality_status
+		dataType: string
+		lineageTag: f0f0d2bc-bd60-47db-aeb8-9326739dc2c2
+		summarizeBy: none
+		sourceColumn: quality_status
+
+	column quality_flags
+		dataType: string
+		lineageTag: d6baa734-2017-414e-a3d1-828c7986c8a2
+		summarizeBy: none
+		sourceColumn: quality_flags
+
+	column retrieved_at_utc
+		dataType: string
+		lineageTag: b07b60bd-1fcc-4385-a1c4-3f05f9b06868
+		summarizeBy: none
+		sourceColumn: retrieved_at_utc
+
+	column exported_at_utc
+		dataType: string
+		lineageTag: 10734a73-60c6-47ad-b4cd-4ac9f3181d6d
+		summarizeBy: none
+		sourceColumn: exported_at_utc
+
+	column age_seconds_at_export
+		dataType: int64
+		lineageTag: b06ada6b-1d8d-407c-8e2e-df32b6bdad5a
+		summarizeBy: none
+		sourceColumn: age_seconds_at_export
+
+	column freshness_at_export
+		dataType: string
+		lineageTag: ae020b57-69c3-42b4-96fd-1f01464eb3e5
+		summarizeBy: none
+		sourceColumn: freshness_at_export
+
+	partition CoastalRecent = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Record.FieldOrDefault(Inventory, "coastal_recent", {}),
+				    Rows = Table.FromRecords(Raw, type table [station_id=text, time_utc=text, height_m=number, sigma_m=nullable number, datum=text, quality_status=text, quality_flags=text, retrieved_at_utc=text, exported_at_utc=text, age_seconds_at_export=Int64.Type, freshness_at_export=text])
+				in
+				    Rows

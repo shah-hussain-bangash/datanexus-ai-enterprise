@@ -1,0 +1,116 @@
+table DomainCoverage
+	lineageTag: 3cf0bb3a-14ef-4e69-b1c7-0d05dbbf34fb
+
+	measure 'Verified Local Domains' = CALCULATE(COUNTROWS(DomainCoverage), DomainCoverage[Data Available] = TRUE())
+		formatString: 0
+		lineageTag: e03ba174-59f4-48fd-97b8-7ddd5779ee9e
+
+	measure 'Not Connected Domains' = CALCULATE(COUNTROWS(DomainCoverage), DomainCoverage[Data Available] = FALSE())
+		formatString: 0
+		lineageTag: 7706c8e3-05a0-4c5e-a5ff-bdf763578f3c
+
+	measure 'Verified Continuous Sources' = CALCULATE(COUNTROWS(DomainCoverage), DomainCoverage[Continuous Live Verified] = TRUE())
+		formatString: 0
+		lineageTag: 841e1927-06e3-49a9-aef3-fa9ee543f010
+
+	measure Coverage = SWITCH(SELECTEDVALUE(DomainCoverage[Connection State]), "local_historical_snapshot", "Historical snapshot", "local_sample_only", "Local sample", "local_unverified_source", "Source review pending", "local_evidence_only", "Stored evidence", "See source record")
+		lineageTag: 8b467186-b2c9-49ca-980f-0025add7da8a
+
+	column 'Domain ID'
+		dataType: string
+		lineageTag: e1922eba-f733-4465-a5cb-d761d334514b
+		summarizeBy: none
+		sourceColumn: Domain ID
+
+	column Domain
+		dataType: string
+		lineageTag: 43600e84-9282-4461-8f01-a930468ecf09
+		summarizeBy: none
+		sourceColumn: Domain
+
+	column Region
+		dataType: string
+		lineageTag: 74b083b3-0f5d-4f75-b2c1-34b8ca501073
+		summarizeBy: none
+		sourceColumn: Region
+
+	column 'Historical Source'
+		dataType: string
+		lineageTag: 93166ab8-7729-45a5-90cd-1148c2e61198
+		summarizeBy: none
+		sourceColumn: Historical Source
+
+	column 'Latest Source'
+		dataType: string
+		lineageTag: 86e357a3-df32-4dd5-8057-95516154c913
+		summarizeBy: none
+		sourceColumn: Latest Source
+
+	column 'Historical Connection'
+		dataType: string
+		lineageTag: 1fc2c0da-785f-4ec1-9710-3dcaa25cf148
+		summarizeBy: none
+		sourceColumn: Historical Connection
+
+	column 'Latest Connection'
+		dataType: string
+		lineageTag: 17e917eb-a42d-49e1-a2b2-f2002c84e98d
+		summarizeBy: none
+		sourceColumn: Latest Connection
+
+	column 'Verified Local Feeds'
+		dataType: int64
+		lineageTag: 2d7812fd-37ca-4e81-92e7-641891c5c39e
+		summarizeBy: sum
+		sourceColumn: Verified Local Feeds
+
+	column 'Continuous Live Verified'
+		dataType: boolean
+		lineageTag: 75704a77-9813-47a9-ace8-300c168f85ab
+		summarizeBy: none
+		sourceColumn: Continuous Live Verified
+
+	column 'Data Available'
+		dataType: boolean
+		lineageTag: 43f4b5aa-6fea-4b44-9ad6-7f9401cd9325
+		summarizeBy: none
+		sourceColumn: Data Available
+
+	column 'Connection State'
+		dataType: string
+		lineageTag: f8f2e9fa-4e48-4f1c-bc1d-7a4852e60301
+		summarizeBy: none
+		sourceColumn: Connection State
+
+	column 'Licensing State'
+		dataType: string
+		lineageTag: 95d78d83-58e7-4e74-ad4a-1418b554c2c4
+		summarizeBy: none
+		sourceColumn: Licensing State
+
+	column 'Refresh Mode'
+		dataType: string
+		lineageTag: 8e0cd510-612e-4309-aed2-bf35bdf17ae9
+		summarizeBy: none
+		sourceColumn: Refresh Mode
+
+	column 'Evidence Type'
+		dataType: string
+		lineageTag: c9e560c5-6ed4-4667-9b15-639ef649e674
+		summarizeBy: none
+		sourceColumn: Evidence Type
+
+	partition DomainCoverage = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Rows = Inventory[domain_coverage],
+				    ExpectedIds = {"mobility","weather","seismic","coastal","river","property","energy","aviation"},
+				    Valid = if List.Count(Rows) = 8 and List.Sort(List.Transform(Rows, each Record.Field(_, "Domain ID"))) = List.Sort(ExpectedIds) then Rows else error "Domain coverage inventory incomplete",
+				    TableData = Table.FromRecords(Valid),
+				    Typed = Table.TransformColumnTypes(TableData, {{"Domain ID", type text},{"Domain",type text},{"Region",type text},{"Historical Source",type text},{"Latest Source",type text},{"Historical Connection",type text},{"Latest Connection",type text},{"Verified Local Feeds",Int64.Type},{"Continuous Live Verified", type logical},{"Data Available",type logical},{"Connection State",type text},{"Licensing State",type text},{"Refresh Mode",type text},{"Evidence Type",type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

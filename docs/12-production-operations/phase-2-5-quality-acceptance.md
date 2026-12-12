@@ -18,3 +18,14 @@ python -m unittest discover -s tests/browser -p "test_*.py" -v
 ```
 
 Visit `http://127.0.0.1:13000/workspaces?domain=mobility&view=historical`, authenticate, and inspect **NYC TLC historical quality monitoring**. Note: local single-admin auth is not production SSO/tenant-isolation proof. Release remains BLOCKED 0/16.
+
+The **Taxi reporting month** selector controls both the historical report
+and its quality panel. The protected quality endpoint defaults to January
+and accepts `?month=2024-02` for February. It reconciles that month's
+validation and transform files against the reporting snapshot. On refresh,
+the Portal compares the preview fingerprint returned by each endpoint and
+withholds the quality figures if the previews differ. A missing February
+validation file leaves February selected and shows quality as unavailable.
+
+Use the [February reproduction commands](phase-2-3-nyc-tlc-reporting.md#february-api-verification)
+to generate the three artifacts in an isolated local data root.

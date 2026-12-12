@@ -3,26 +3,31 @@ import os
 import sqlite3
 import time
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from auth import authenticate, end_session, issue_token, oidc_account, oidc_enabled, require_user, session_db_path, settings, TTL_SECONDS
 import oidc
 import session_revocations
 from authorization import require_local_evidence, require_permission, require_tenant
-from data import read_events, summarize_events
+from data import read_event_summary, read_events
 from source_registry import catalog as get_catalog, readiness as get_readiness
 from tlc_manifest import available_downloads
-from tlc_reporting import read_preview
+from tlc_reporting import DEFAULT_REPORTING_MONTH, REPORTING_MONTHS, read_preview
 from tlc_quality import quality_evidence
+from metrics_assistant import answer_question
+from metrics_model_router import route_question
 from mta_observations import read_mta_observations
 from mta_monitor import latest_monitor
 from mta_alert_history import read_alert_history
 from mta_incident_review import review_status
 from mta_recovery_evidence import latest_recovery
+from request_metrics import METRICS_PATH, RequestMetrics, RequestMetricsMiddleware
 from login_throttle import throttle, WINDOW_SECONDS
 from audit_store import enabled as audit_enabled, initialize as initialize_audit, record_event, recent_events
 DB_PATH = os.getenv("DATANEXUS_SQLITE_PATH", "/opt/project/data/dev/aviation.sqlite3")
 app = FastAPI(title="DataNexus Portal API", version="0.2.1")
+request_stats = RequestMetrics()
+app.add_middleware(RequestMetricsMiddleware, metrics=request_stats)
 
 @app.on_event("startup")
 def startup_storage():
@@ -116,7 +121,7 @@ def events(limit: int = Query(100, ge=1, le=500), q: str = Query("", max_length=
 def overview(user: dict = Depends(require_permission("overview:read"))):
     try:
         return {
-            "events": summarize_events(read_events(DB_PATH, limit=500, tenant_id=require_tenant(user))),
+            "events": read_event_summary(DB_PATH, tenant_id=require_tenant(user)),
             "environment": "local-development",
             "workspace": {"role": user["role"], "tenant_id": user["tenant_id"], "username": user["username"],
                           "auth_mode": "oidc" if oidc_enabled() else "password"},
@@ -137,7 +142,7 @@ def overview(user: dict = Depends(require_permission("overview:read"))):
 @app.get("/api/v1/quality")
 def quality(user: dict = Depends(require_permission("quality:read"))):
     try:
-        return {"events": summarize_events(read_events(DB_PATH, limit=500, tenant_id=user["tenant_id"])),
+        return {"events": read_event_summary(DB_PATH, tenant_id=user["tenant_id"]),
                 "checks": [
                     {"name": "Primary-key uniqueness in sampled tenant events", "status": "sample_only"},
                     {"name": "Coordinate availability in sampled tenant events", "status": "sample_only"},
@@ -161,6 +166,12 @@ def source_catalog(user: dict = Depends(require_permission("catalog:read"))):
 def source_readiness(user: dict = Depends(require_permission("readiness:read"))):
     return get_readiness(require_tenant(user))
 
+@app.get(METRICS_PATH)
+def request_metrics(response: Response, user: dict = Depends(require_permission("operations:read"))):
+    require_tenant(user, requested_tenant=os.getenv("DATANEXUS_ADMIN_TENANT", "demo"))
+    response.headers["Cache-Control"] = "no-store"
+    return request_stats.snapshot()
+
 @app.get("/api/v1/nyc-tlc/bronze")
 def nyc_tlc_bronze(user: dict = Depends(require_local_evidence)):
     tenant = require_tenant(user)
@@ -169,22 +180,56 @@ def nyc_tlc_bronze(user: dict = Depends(require_local_evidence)):
             "caveat":"Raw checksummed Parquet is NOT validated row data, Gold analytics or live data."}
 
 @app.get("/api/v1/nyc-tlc/reporting")
-def nyc_tlc_reporting(user: dict = Depends(require_local_evidence)):
+def nyc_tlc_reporting(
+    month: str = DEFAULT_REPORTING_MONTH,
+    user: dict = Depends(require_local_evidence),
+):
     tenant = require_tenant(user)
+    if month not in REPORTING_MONTHS:
+        raise HTTPException(status_code=422, detail="Unsupported local reporting month")
     try:
-        snapshot = read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"))
+        snapshot = read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"), month)
         return {"tenant_id": tenant, **snapshot}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=503, detail="Local historical reporting evidence unavailable") from exc
 
 @app.get("/api/v1/nyc-tlc/quality")
-def nyc_tlc_quality(user: dict = Depends(require_local_evidence)):
+def nyc_tlc_quality(month: str = DEFAULT_REPORTING_MONTH, user: dict = Depends(require_local_evidence)):
     tenant = require_tenant(user)
+    if month not in REPORTING_MONTHS:
+        raise HTTPException(status_code=422, detail="Unsupported local reporting month")
     try:
-        evidence = quality_evidence(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"))
+        evidence = quality_evidence(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"), requested_month=month)
         return {"tenant_id": tenant, **evidence}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=503, detail="Local historical quality evidence unavailable") from exc
+
+
+class MetricsQuestion(BaseModel, extra="forbid"):
+    question: str = Field(min_length=1, max_length=160)
+
+
+@app.post("/api/v1/nyc-tlc/metrics-assistant")
+def nyc_tlc_metrics_assistant(
+    payload: MetricsQuestion,
+    request: Request,
+    response: Response,
+    month: str = DEFAULT_REPORTING_MONTH,
+    user: dict = Depends(require_local_evidence),
+):
+    response.headers["Cache-Control"] = "no-store"
+    if month not in REPORTING_MONTHS or len(request.query_params.getlist("month")) > 1:
+        raise HTTPException(status_code=422, detail="Unsupported local reporting month")
+    try:
+        return answer_question(
+            payload.question,
+            lambda: read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"), month),
+            route=route_question,
+            source_month=month,
+        )
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=503, detail="Local historical reporting evidence unavailable") from exc
+
 
 @app.get("/api/v1/mta/observations")
 def mta_observations(user: dict = Depends(require_local_evidence)):

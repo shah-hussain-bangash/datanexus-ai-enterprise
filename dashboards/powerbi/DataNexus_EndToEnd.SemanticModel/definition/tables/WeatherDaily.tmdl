@@ -1,0 +1,59 @@
+table WeatherDaily
+	lineageTag: 7e3693d5-b6a8-48cf-9db9-ce3550648c8e
+
+	measure 'Weather Days Observed' = COUNTROWS(WeatherDaily)
+		formatString: #,0
+		lineageTag: ccd71171-1998-43c7-a64d-8a095602a3a9
+
+	measure 'Average Maximum Celsius' = AVERAGE(WeatherDaily[tmax_c])
+		formatString: 0.0
+		lineageTag: 5fd1dd63-e6b3-4773-a0bc-f5f3e5ada9d5
+
+	measure 'Total Precipitation Millimetres' = SUM(WeatherDaily[precip_mm])
+		formatString: 0.0
+		lineageTag: 918e5f60-8aed-42be-91e5-3a2021d699a2
+
+	column station
+		dataType: string
+		lineageTag: 444448a7-725f-4a7b-ad43-58bede6f12ec
+		sourceColumn: station
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: b30844e6-4b3f-4d73-996e-c87fe136a24c
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+		annotation SummarizationSetBy = Automatic
+
+	column tmax_c
+		dataType: double
+		lineageTag: 5a8412b6-d9cd-4a94-bc28-e72c0a39e6a9
+		sourceColumn: tmax_c
+
+	column tmin_c
+		dataType: double
+		lineageTag: 7c146612-7e19-4a9e-ad75-bb58e6561003
+		sourceColumn: tmin_c
+
+	column precip_mm
+		dataType: double
+		lineageTag: 109813b9-55b7-47a5-9dbc-f5ed0906229c
+		sourceColumn: precip_mm
+
+	partition WeatherDaily = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[weather_daily],
+				    Empty = #table(type table [station=text,date=date,tmax_c=nullable number,tmin_c=nullable number,precip_mm=nullable number], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"station",type text},{"date",type date},{"tmax_c",type number},{"tmin_c",type number},{"precip_mm",type number}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

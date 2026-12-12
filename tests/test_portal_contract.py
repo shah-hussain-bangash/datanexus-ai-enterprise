@@ -19,10 +19,13 @@ class PortalContractTests(unittest.TestCase):
 
     def test_missing_sqlite_has_no_fabricated_results(self):
         with tempfile.TemporaryDirectory() as path:
-            response = self.data.read_events(Path(path) / "missing.sqlite3")
+            database = Path(path) / "missing.sqlite3"
+            response = self.data.read_events(database)
+            summary = self.data.read_event_summary(database, tenant_id="demo")
         self.assertFalse(response["configured"])
         self.assertEqual(response["events"], [])
         self.assertEqual(self.data.summarize_events(response)["total_events"], 0)
+        self.assertEqual(summary, self.data.summarize_events(response))
 
     def test_read_only_real_sqlite_events(self):
         with tempfile.TemporaryDirectory() as path:
@@ -63,6 +66,31 @@ class PortalContractTests(unittest.TestCase):
             self.assertEqual(result["events"][0]["tenant_id"], "demo")
             self.assertEqual(self.data.read_events(db, tenant_id="other")["total"], 1)
             self.assertEqual(self.data.read_events(db, tenant_id="missing")["total"], 0)
+
+    def test_overview_summary_preserves_sample_order_and_tenant_scope(self):
+        with tempfile.TemporaryDirectory() as path:
+            db = Path(path) / "aviation.sqlite3"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("""CREATE TABLE events (
+                    event_id TEXT PRIMARY KEY, source_time TEXT NOT NULL, tenant_id TEXT NOT NULL,
+                    icao24 TEXT, latitude REAL, longitude REAL, raw_json TEXT NOT NULL
+                )""")
+                conn.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)", (
+                    (f"event-{index:03}", "2025-12-31T12:00:00Z", "demo",
+                     None if index == 2 else "outside" if index < 2 else "inside",
+                     None if index % 2 else 25.1, 55.1, "{}")
+                    for index in range(502)
+                ))
+                conn.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?)", (
+                    "other-event", "2026-01-01T00:00:00Z", "other", "other", 25.1, 55.1, "{}",
+                ))
+                conn.commit()
+            for tenant in ("demo", "other", "missing"):
+                with self.subTest(tenant=tenant):
+                    expected = self.data.summarize_events(
+                        self.data.read_events(db, limit=500, tenant_id=tenant)
+                    )
+                    self.assertEqual(self.data.read_event_summary(db, tenant_id=tenant), expected)
 
     def test_compose_is_localhost_only(self):
         text = (ROOT / "docker-compose.portal.yml").read_text(encoding="utf-8")

@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - "datanexus/**"
+      - "dashboards/powerbi/**"
       - "tests/**"
       - "pyproject.toml"
       - ".github/workflows/phase2-tests.yml"

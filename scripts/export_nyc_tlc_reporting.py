@@ -36,6 +36,8 @@ def build_snapshot(root, target=None):
     meta=json.loads(meta_path.read_text(encoding="utf-8"))
     if meta.get("stage")!="local_unapproved_silver_gold" or meta.get("source")!="nyc_tlc_yellow_taxi":
         raise ValueError("Not a supported local transform")
+    if meta.get("schema_version",1)!=1:
+        raise ValueError("Unsupported local transform schema version")
     month=meta.get("period")
     if not isinstance(month,str) or len(month)!=7 or month[4]!="-":
         raise ValueError("Invalid reporting month")
@@ -69,11 +71,21 @@ def build_snapshot(root, target=None):
                      "within_source_month":day.isoformat().startswith(month+"-")})
     if sum(row["trip_count"] for row in rows)!=accepted:
         raise ValueError("Gold aggregate trip count does not reconcile")
+    if "daily_trip_counts" in meta and meta["daily_trip_counts"] != {
+        row["date"]: row["trip_count"] for row in rows
+    }:
+        raise ValueError("Gold daily trip counts do not match the transform")
+    if "daily_reporting_values" in meta and meta["daily_reporting_values"] != {
+        row["date"]: {"distance_sum": row["distance_sum"], "total_amount_sum": row["total_amount_sum"]}
+        for row in rows
+    }:
+        raise ValueError("Gold daily reporting values do not match the transform")
     rows.sort(key=lambda x:x["date"])
     in_scope=[r for r in rows if r["within_source_month"]]
     out_scope=[r for r in rows if not r["within_source_month"]]
     result={
         "stage":"local_historical_reporting_preview",
+        "schema_version":1,
         "source":"nyc_tlc_yellow_taxi","source_month":month,
         "source_sha256":meta["source_sha256"],
         "gold_sha256":digest(gold_path),
@@ -98,7 +110,8 @@ def build_snapshot(root, target=None):
             json.dump(result,stream,indent=2,sort_keys=True)
             stream.write("\n")
             stream.flush();os.fsync(stream.fileno())
-        os.replace(tmp,target)
+        # Publish the complete file atomically without clobbering a concurrent winner.
+        os.link(tmp,target)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
     return result

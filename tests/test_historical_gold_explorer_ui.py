@@ -13,7 +13,7 @@ class HistoricalExplorerContracts(unittest.TestCase):
  def test_actual_backend_evidence_used(self):
   evidence=(ROOT/"apps/web/app/workspaces/backend-evidence.tsx").read_text(encoding="utf-8")
   page=(ROOT/"apps/web/app/workspaces/page.tsx").read_text(encoding="utf-8")
-  self.assertIn('HistoricalGoldExplorer daily={gold.data.daily} sourceMonth={gold.data.source_month}',evidence)
+  self.assertRegex(evidence,r'<HistoricalGoldExplorer\b[^>]*\bdaily=\{gold\.data\.daily\}[^>]*\bsourceMonth=\{gold\.data\.source_month\}')
   self.assertIn('import "./historical-gold-explorer.css";',page)
  def test_responsive_and_accessible_chart(self):
   css=(ROOT/"apps/web/app/workspaces/historical-gold-explorer.css").read_text(encoding="utf-8")

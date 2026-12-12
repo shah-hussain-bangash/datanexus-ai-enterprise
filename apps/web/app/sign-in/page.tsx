@@ -37,6 +37,7 @@ export default function SignIn() {
     finally { setWorking(false); }
   }
   return <div className="signin-shell">
+    <a className="skip-link" href="#main-content">Skip to sign in</a>
     <section className="signin-art" aria-label="DataNexus aviation intelligence platform overview">
       <div className="signin-photo-backdrop" aria-hidden="true"/>
       <div className="signin-brand"><span className="signin-mark"><Plane size={24}/></span><div>Data<span>Nexus</span><sup>AI</sup><small>AVIATION INTELLIGENCE PLATFORM</small></div></div>
@@ -51,7 +52,7 @@ export default function SignIn() {
       <div className="signin-image-credit">Illustrative airport photography: <a target="_blank" rel="noreferrer" href="https://commons.wikimedia.org/wiki/File:A2613-Dubai_Airport-Emirates2.jpg">A2613 (CC BY-SA 4.0)</a> · <a target="_blank" rel="noreferrer" href="https://commons.wikimedia.org/wiki/File:Dubai_Airport_overview.jpg">Umair Shaikh (CC BY-SA 2.0)</a> · No airline affiliation</div>
       <div className="signin-orbit one"/><div className="signin-orbit two"/><div className="signin-orbit three"/>
     </section>
-    <main className="signin-form-side" id="main-content">
+    <main className="signin-form-side" id="main-content" tabIndex={-1}>
       <div className="signin-top"><span className="signin-local"><span/> LOCAL DEVELOPMENT</span><span>Phase 3A.2</span></div>
       <div className="signin-card"><div className="signin-secure"><LockKeyhole size={23}/></div><div className="signin-heading-label">WELCOME BACK · LOCAL DEVELOPMENT</div><h2>Sign in to DataNexus</h2><p>Access your aviation intelligence command center.</p>
       {enterprise === true && <a className="signin-submit" href="/api/auth/oidc/start">Continue with enterprise sign-in<ArrowRight size={17}/></a>}

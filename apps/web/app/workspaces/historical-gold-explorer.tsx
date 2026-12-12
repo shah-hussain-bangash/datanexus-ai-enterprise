@@ -1,5 +1,6 @@
 "use client";
 import {useMemo,useState} from "react";
+import {taxiMonthName} from "../taxi-reporting-months";
 
 export type GoldDay={
  date:string;
@@ -17,9 +18,13 @@ const METRICS:{key:Metric;label:string;unit:string}[]=[
 const format=(value:number,unit:string)=>unit==="USD"?new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:2}).format(value):new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(value);
 
 export default function HistoricalGoldExplorer({daily,sourceMonth}:{daily:GoldDay[];sourceMonth:string}){
+ const monthStart = sourceMonth + "-01";
+ const monthEnd = new Date(Date.UTC(Number(sourceMonth.slice(0,4)), Number(sourceMonth.slice(5)), 0))
+   .toISOString().slice(0,10);
+ const monthName = taxiMonthName(sourceMonth);
  const [metric,setMetric]=useState<Metric>("trip_count");
- const [start,setStart]=useState(sourceMonth+"-01");
- const [end,setEnd]=useState(sourceMonth+"-31");
+ const [start,setStart]=useState(monthStart);
+ const [end,setEnd]=useState(monthEnd);
  const [includeOutside,setIncludeOutside]=useState(false);
  const [selectedDate,setSelectedDate]=useState<string|null>(null);
  const valid=useMemo(()=>daily.filter(row=>/^\d{4}-\d{2}-\d{2}$/.test(row.date)&&Number.isFinite(row.trip_count)&&Number.isFinite(row.distance_sum)&&Number.isFinite(row.total_amount_sum)&&row.trip_count>=0).sort((a,b)=>a.date.localeCompare(b.date)),[daily]);
@@ -39,7 +44,7 @@ export default function HistoricalGoldExplorer({daily,sourceMonth}:{daily:GoldDa
     <label>From<input aria-label="Historical from date" type="date" value={start} onChange={e=>{setStart(e.target.value);setSelectedDate(null)}}/></label>
     <label>To<input aria-label="Historical to date" type="date" value={end} onChange={e=>{setEnd(e.target.value);setSelectedDate(null)}}/></label>
     <label className="tlc-toggle"><input type="checkbox" checked={includeOutside} onChange={e=>{setIncludeOutside(e.target.checked);setSelectedDate(null)}}/> Include outside-month dates</label>
-    <button type="button" onClick={()=>{setStart(sourceMonth+"-01");setEnd(sourceMonth+"-31");setIncludeOutside(false);setMetric("trip_count");setSelectedDate(null)}}>Reset filters</button>
+    <button type="button" onClick={()=>{setStart(monthStart);setEnd(monthEnd);setIncludeOutside(false);setMetric("trip_count");setSelectedDate(null)}}>Reset filters</button>
   </div>
   {start>end?<p role="alert">Start date is after end date. Adjust the range.</p>:<div>
    <div className="tlc-kpis" aria-live="polite">
@@ -59,7 +64,7 @@ export default function HistoricalGoldExplorer({daily,sourceMonth}:{daily:GoldDa
     </div>
     <p className="tlc-chart-caption">{metricDef.label} ({metricDef.unit}); aggregated values, not individual taxi records. Orange marks indicate outside-month dates.</p>
     <div className="tlc-detail">Select a day in the table to inspect exact values. {selected?<strong>{selected.date}: {format(selected[metric],metricDef.unit)} {metricDef.unit}</strong>:null}</div>
-    <div className="tlc-table-scroll"><table className="tlc-table"><caption>Actual historical daily Gold metrics for the selected dates</caption><thead><tr><th scope="col">Pickup date</th><th scope="col">Trips</th><th scope="col">Distance (miles)</th><th scope="col">Trip total (USD)</th><th scope="col">Period</th></tr></thead><tbody>{filtered.map(row=><tr key={row.date} className={selectedDate===row.date?"tlc-selected":""}><th scope="row"><button onClick={()=>setSelectedDate(row.date)} type="button" aria-pressed={selectedDate===row.date}>{row.date}</button></th><td>{format(row.trip_count,"trips")}</td><td>{format(row.distance_sum,"miles")}</td><td>{format(row.total_amount_sum,"USD")}</td><td>{row.within_source_month?"January":"Outside January"}</td></tr>)}</tbody></table></div>
+    <div className="tlc-table-scroll"><table className="tlc-table"><caption>Actual historical daily Gold metrics for the selected dates</caption><thead><tr><th scope="col">Pickup date</th><th scope="col">Trips</th><th scope="col">Distance (miles)</th><th scope="col">Trip total (USD)</th><th scope="col">Period</th></tr></thead><tbody>{filtered.map(row=><tr key={row.date} className={selectedDate===row.date?"tlc-selected":""}><th scope="row"><button onClick={()=>setSelectedDate(row.date)} type="button" aria-pressed={selectedDate===row.date}>{row.date}</button></th><td>{format(row.trip_count,"trips")}</td><td>{format(row.distance_sum,"miles")}</td><td>{format(row.total_amount_sum,"USD")}</td><td>{row.within_source_month?monthName:"Outside "+monthName}</td></tr>)}</tbody></table></div>
    </>}
   </div>}
   <p className="tlc-disclaimer">Date and metric filters operate on the authenticated historical reporting snapshot in this browser. They do not query live services, change the dataset, or authorize commercial use. The trip total is not net revenue.</p>

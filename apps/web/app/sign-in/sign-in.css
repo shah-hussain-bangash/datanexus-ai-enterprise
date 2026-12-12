@@ -144,3 +144,8 @@
 .signin-submit{background:linear-gradient(100deg,#02c6bb,#007e91)}.signin-submit:hover:not(:disabled){background:linear-gradient(100deg,#05aba9,#006b80)}.signin-notice{background:#eef9fc}
 @media(max-width:900px){.signin-shell{grid-template-columns:1fr}.signin-art{min-height:375px;padding:27px}.signin-art-body h1{font-size:39px}.signin-photo-backdrop{background-position:center 62%}.signin-form-side{min-height:570px;padding:26px 22px}}
 @media(max-width:480px){.signin-art{min-height:335px}.signin-art-body h1{font-size:32px}}
+
+.signin-submit{background:linear-gradient(100deg,#00686d,#005670);}
+.signin-submit:hover:not(:disabled){background:linear-gradient(100deg,#005a62,#004961);}
+.signin-help{color:#426477;overflow-wrap:anywhere;}
+.signin-form-side :focus-visible{outline-color:#07576d;}

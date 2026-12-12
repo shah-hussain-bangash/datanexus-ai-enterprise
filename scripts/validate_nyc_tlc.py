@@ -144,6 +144,7 @@ def validate_file(file_path, report_dir, batch_size=16384):
         "has_quality_warnings": bool(counts),
         "scan_completed_at_utc": datetime.now(timezone.utc).isoformat(),
         "stage": "local_validation_report_only",
+        "schema_version": 1,
         "license_review": "pending",
         "approved_snapshot": None,
         "published_reporting": False,
@@ -161,7 +162,7 @@ def validate_file(file_path, report_dir, batch_size=16384):
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, target)
+        os.link(tmp, target)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

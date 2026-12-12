@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isTaxiMonth } from "@/app/taxi-reporting-months";
 export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest, context: { params: { path: string[] } }) {
   const key = context.params.path.join("/");
@@ -9,6 +10,15 @@ export async function GET(request: NextRequest, context: { params: { path: strin
   if (key === "events") {
     url.searchParams.set("q", (new URL(request.url).searchParams.get("q") || "").slice(0,80));
     url.searchParams.set("limit", "100");
+  }
+  if (key === "nyc-tlc/reporting" || key === "nyc-tlc/quality") {
+    const [month, ...duplicates] = request.nextUrl.searchParams.getAll("month");
+    if (duplicates.length || (month !== undefined && !isTaxiMonth(month))) {
+      return NextResponse.json({ error: "Unsupported local reporting month" }, {
+        status: 422, headers: { "Cache-Control": "no-store" },
+      });
+    }
+    if (month !== undefined) url.searchParams.set("month", month);
   }
   try {
     const response = await fetch(url, {
