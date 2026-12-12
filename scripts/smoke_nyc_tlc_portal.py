@@ -128,17 +128,8 @@ def check_browser(origin, username, password, snapshot):
             browser.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--api-python", type=Path, default=Path(sys.executable))
-    parser.add_argument("--data-root", type=Path, default=ROOT / "data/dev")
-    args = parser.parse_args()
-    if not (WEB / ".next/BUILD_ID").is_file():
-        parser.error("Run npm --prefix apps/web run build first.")
-    api_python = args.api_python.resolve()
-    data_root = args.data_root.resolve()
-    report = data_root / "nyc_tlc/silver_gold_2024_01/reporting_preview.json"
-    snapshot = json.loads(report.read_text(encoding="utf-8"))
+@contextmanager
+def local_portal(api_python, data_root, state):
     env = {key: val for key, val in os.environ.items()
            if not key.startswith("DATANEXUS_") and key != "API_INTERNAL_URL"}
     username = "portfolio_smoke"
@@ -150,24 +141,42 @@ def main():
     api_port, web_port = loopback_ports()
     api_origin = f"http://127.0.0.1:{api_port}"
     web_origin = f"http://localhost:{web_port}"
+    api_env = {
+        **env,
+        "DATANEXUS_DATA_ROOT": str(data_root),
+        "DATANEXUS_SQLITE_PATH": str(state / "aviation.sqlite3"),
+        "DATANEXUS_SESSION_DB": str(state / "sessions.sqlite3"),
+        "DATANEXUS_SESSION_SECRET": secrets.token_hex(48),
+        "DATANEXUS_ADMIN_USERNAME": username,
+        "DATANEXUS_ADMIN_TENANT": "portfolio-smoke",
+        "DATANEXUS_ADMIN_PASSWORD_HASH": password_hash,
+        "DATANEXUS_AUDIT_REQUIRED": "false",
+    }
+    web_env = {**env, "API_INTERNAL_URL": api_origin, "DATANEXUS_PUBLIC_ORIGIN": web_origin}
+    api_command = [api_python, "-B", "-c", API_SERVER, str(api_port)]
+    web_command = ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", str(web_port)]
+
+    def start_api():
+        return serve(api_command, API, api_env, api_origin + "/health", state / "api.log", stop_on_eof=True)
+
+    with serve(web_command, WEB, web_env, web_origin + "/sign-in", state / "web.log"):
+        yield web_origin, username, password, start_api
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api-python", type=Path, default=Path(sys.executable))
+    parser.add_argument("--data-root", type=Path, default=ROOT / "data/dev")
+    args = parser.parse_args()
+    if not (WEB / ".next/BUILD_ID").is_file():
+        parser.error("Run npm --prefix apps/web run build first.")
+    api_python = args.api_python.resolve()
+    data_root = args.data_root.resolve()
+    report = data_root / "nyc_tlc/silver_gold_2024_01/reporting_preview.json"
+    snapshot = json.loads(report.read_text(encoding="utf-8"))
     with TemporaryDirectory(prefix="datanexus-portal-smoke-") as temporary:
-        temp = Path(temporary)
-        api_env = {
-            **env,
-            "DATANEXUS_DATA_ROOT": str(data_root),
-            "DATANEXUS_SQLITE_PATH": str(temp / "aviation.sqlite3"),
-            "DATANEXUS_SESSION_DB": str(temp / "sessions.sqlite3"),
-            "DATANEXUS_SESSION_SECRET": secrets.token_hex(48),
-            "DATANEXUS_ADMIN_USERNAME": username,
-            "DATANEXUS_ADMIN_TENANT": "portfolio-smoke",
-            "DATANEXUS_ADMIN_PASSWORD_HASH": password_hash,
-            "DATANEXUS_AUDIT_REQUIRED": "false",
-        }
-        web_env = {**env, "API_INTERNAL_URL": api_origin, "DATANEXUS_PUBLIC_ORIGIN": web_origin}
-        api_command = [api_python, "-B", "-c", API_SERVER, str(api_port)]
-        web_command = ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", str(web_port)]
-        with serve(api_command, API, api_env, api_origin + "/health", temp / "api.log", stop_on_eof=True):
-            with serve(web_command, WEB, web_env, web_origin + "/sign-in", temp / "web.log"):
+        with local_portal(api_python, data_root, Path(temporary)) as (web_origin, username, password, start_api):
+            with start_api():
                 check_browser(web_origin, username, password, snapshot)
     print(json.dumps({"sign_in": "passed", "historical_reporting": "visible",
                       "keyboard_sign_in": "passed", "reflow_widths_css_px": [640, 320],
