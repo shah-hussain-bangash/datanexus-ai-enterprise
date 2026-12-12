@@ -115,3 +115,9 @@ theme. Imported files, caches, unapplied queries and unrelated JSON stay out
 of the prepared and synced package. As part of PR review, inspect saved filter
 values, bookmarks and model expressions for private values. Power BI can
 persist them in definition metadata. [Microsoft’s PBIR format guide](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report)
+
+If `main` and the review branch diverge, sync stops at the fast-forward
+check. Review the outstanding changes in a separate Git checkout. Sync can
+resume once the reviewed commits are included in `main`'s history. A squash
+merge can leave the histories divergent even if the contents match. Keep
+the watcher paused while a maintainer reconciles the review branch.
