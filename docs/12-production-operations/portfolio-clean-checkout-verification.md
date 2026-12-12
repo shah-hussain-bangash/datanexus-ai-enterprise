@@ -88,7 +88,7 @@ The taxi-only command requires no other provider files.
 | Replay, publication and data quality | A replay into a new output directory reproduced the Silver and Gold Parquet files byte for byte. A duplicate report publication was rejected and the existing preview digest was preserved. Duplicate publication protects output paths. The local taxi pipeline does not deduplicate source trip records. Negative fare and total values are excluded from this analytics subset pending a reviewed refund policy. Rejection reasons can overlap. |
 | Authorization and assistant | Anonymous reporting returned 401. A viewer and another-workspace admin each received 403. The authenticated operator returned 200. Chromium signed in, showed the historical daily analytics, displayed the deterministic trip answer with its Gold fingerprint and showed an unsupported state for the profit question. The model router was disabled for these checks. |
 | Local tests and build | All 308 repository tests passed under the Python lock. The npm production build passed with existing CSS prefix warnings. The first browser run exposed Windows API process cleanup, which was corrected before rerunning the journey. |
-| Power BI | The fresh standalone build matched the previously Desktop-tested ZIP byte for byte. The [7 December Desktop check](../portfolio-evidence.md#rebuilt-standalone-zip--desktop-verification) operated the taxi and property views and a region filter. The new real-data taxi export was reconciled via API. A new Desktop canvas pass across all nine selections, bookmarks and saved filters is pending. |
+| Power BI | The fresh standalone build matched the previously Desktop-tested ZIP byte for byte. The [standalone Desktop acceptance](#standalone-power-bi-desktop-acceptance) subsequently verified all nine selections, bookmark restoration and saved filters. The real-data taxi export was reconciled via API. |
 
 The earlier 23 regression and 19 fresh assistant cases used the local model.
 The clean-checkout smoke covers the deterministic route only. Independent
@@ -137,14 +137,77 @@ forecast origin at the final training date. TLC publishes monthly, so there
 is no evidence the corresponding inputs were available at that daily decision
 time. Keep #39 separate until the benchmark scope and limitations are reviewed.
 
+## Standalone Power BI Desktop acceptance
+
+On 12 December 2026, a fresh extraction from draft revision
+`852c567bceeee80f588c4ac045b48688ce04b5ae` used the fictional ZIP fingerprint
+above. **Home > Refresh** loaded the embedded fixture on the single Unified
+overview page. The default dataset was NYC Taxi, the region was **All**, and
+the available dates were 1–7 January 2024. The archive contained one report
+page and no saved bookmarks.
+
+All nine dataset selections rendered their corresponding card labels, units,
+trends and detail rows on that page. This DAX Query View query then checked the
+model measures against an independent aggregation of the embedded JSON rows:
+
+```dax
+EVALUATE
+SUMMARIZECOLUMNS(
+    Datasets[ID],
+    "Rows", COUNTROWS(Daily),
+    "Activity", [Activity Total],
+    "Value", [Value],
+    "MeanOrPeak", [Average],
+    "Secondary", [Secondary Value],
+    "Usable", [Quality]
+)
+ORDER BY Datasets[ID]
+```
+
+Desktop returned nine rows with seven daily rows per dataset. The numeric
+columns below use Desktop's displayed precision. Usable records showed
+98.34% for Taxi and 100.00% for the other fictional datasets.
+
+| Selection | Activity | Value | Mean or peak | Secondary |
+| --- | ---: | ---: | ---: | ---: |
+| Aviation | 27 observations | 900 m mean altitude | 80 m/s mean speed | 27 positioned |
+| Coastal Water | 14 observations | 0.69 m mean height | 1.40 m peak height | 7 days |
+| Dubai Property | 27 sales | AED 35,800,000 | AED 1,325,925.93 mean | 7 groups |
+| Energy Grid | 14 hours | 1,670 MWh demand | 119.29 MWh mean | 135 MWh peak |
+| MTA Transit | 4,150 entries | 243 transfers | 148.21 entries per station-hour | 28 station-hours |
+| NYC Taxi | 415 trips | USD 7,880 | USD 18.99 mean | 1,037.50 miles |
+| River & Watershed | 7 observations | 93.14 cfs mean discharge | 106 cfs peak | 7 days |
+| Seismic Activity | 7 events | 4.39 mean magnitude | 8.86 km mean depth | 4.6 peak magnitude |
+| Weather & Climate | 7 observations | 13.86 °C mean high | 6.86 °C mean low | 7.00 mm precipitation |
+
+- **Filters and empty state.** Weather with 1–4 January and Sample area A
+  showed two observations, 13.50 °C mean high, 6.50 °C mean low and 1.00 mm
+  precipitation. Sample area B with only 1 January showed dashes in all five
+  cards and an empty detail table. The separate
+  [7 December missing-mean check](../portfolio-evidence.md#missing-metric-model-check)
+  verified a blank detail average and a dashed mean card with valid sales
+  and sales value still displayed.
+- **Saved state.** In the isolated test copy, saving with Aviation,
+  Sample area A and only 1 January preserved all three slicers after closing
+  and reopening the PBIP. The reopened canvas showed two observations,
+  900 m mean altitude, and 80 m/s mean speed.
+- **Bookmark.** A bookmark saved in that same copy restored Weather,
+  Sample area A and 1–4 January with the expected totals after reopening.
+  Applying it from the empty Sample area B state restored the region and
+  date filters as well. The saved PBIR contained those fixture selections.
+  The repository ZIP retained its original fingerprint.
+
+The automatic date axes used time-of-day ticks on some short daily ranges.
+The detail table displayed the actual observation dates. Power BI Service
+refresh and report access remain separate acceptance work.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
 leave the local environment or be used in a pilot. The next local engineering
-deliverable is the complete Power BI Desktop selector and persisted-state
-matrix using the fictional bundle, followed by failure and replay review of
-the taxi dataset. Each production gate still needs its own approved evidence.
+deliverable is failure and replay review of the taxi dataset with disposable
+inputs. Each production gate still needs its own approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
