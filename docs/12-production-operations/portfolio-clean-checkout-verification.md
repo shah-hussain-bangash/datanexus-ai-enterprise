@@ -237,14 +237,47 @@ review directory before attempting acquisition at the same path. This
 rehearsal covers local process and I/O failures. Target storage outage,
 power-loss durability and provider retry limits remain separate evidence.
 
+## Taxi assistant snapshot and model fallback
+
+On 12 December 2026, the local checks at `10e80c36a49cc4da409a46b67067a11ebb602706` qualified the
+signed-session assistant for revised data and unavailable model routing.
+At the previous revision `0787d22`, a test that redistributed daily trips
+without changing their monthly total returned an answer under the same Gold
+fingerprint. The transform now records an independent date-to-count map.
+The reporting exporter and the API compare daily trip counts to that map
+when it exists. Older manifests remain readable. Regenerate from verified
+Bronze into a clean output folder to give an older snapshot this extra
+integrity check.
+
+| Check | Observed result |
+| --- | --- |
+| Revised fixture | The answer changed from a tie of 100 trips on 2 and 5 January to 122 on 1 January, with a new Gold fingerprint. Changing only the preview's date-to-count distribution returned HTTP 503 with no answer or citation. |
+| Citation link | Chromium followed a link containing the original Gold fingerprint and opened the matching report. After the fixture changed, reopening that link explained that the cited snapshot was no longer active and offered to ask again. |
+| Optional router timeout | A simulated timeout produced an unsupported response with no value, citation or snapshot read. The supported exact question still returned its deterministic cited answer without calling the model. |
+| Real January regeneration | The new manifest reconciled all 35 daily dates, including four outside January. Gold and Silver matched the hashes above. The authenticated API, Power BI export and deterministic answer reconciled to 2,926,979 trips across 31 January pickup dates. |
+
+All 312 Python tests and 12 Chromium tests passed locally. The browser
+regression uses synthetic response fixtures. The provider-derived January
+regeneration exercised the deterministic route with the model disabled.
+The prior local model evaluation and the independent human review are
+separate evidence.
+
+```powershell
+& $py -B -m unittest discover -s tests -p 'test_metrics*.py' -v
+& $browser -B -m unittest discover -s tests/browser -p test_dashboard_acceptance.py -v
+```
+
+Run the browser suite against an isolated production build at
+`DATANEXUS_BASE_URL`. The exact fresh-month reproduction commands are above.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
 leave the local environment or be used in a pilot. The next local engineering
-deliverable is qualifying the assistant's behavior with changed data, stale
-citations and unavailable model routing. Each production gate still needs
-its own approved evidence.
+deliverable is freezing reference answers for a fresh assistant boundary
+evaluation, including period, dataset, unit and currency ambiguity.
+Each production gate still needs its own approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
