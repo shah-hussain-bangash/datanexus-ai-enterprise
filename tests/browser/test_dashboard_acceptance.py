@@ -448,6 +448,8 @@ class BrowserAcceptanceTests(unittest.TestCase):
             "start": "2024-02-01", "end": "2024-02-29", "fields": ["in_month_trip_count"],
         }
         self.context.add_cookies([{"name": "datanexus_session", "value": "browser-fixture", "url": BASE}])
+        # Keep the fixture session local while the workspace requests other evidence.
+        self.page.route("**/api/portal/**", lambda route: route.fulfill(status=503, json={}))
         self.page.route("**/api/portal/nyc-tlc/reporting?month=2024-02",
                         lambda route: route.fulfill(json=february))
         self.page.route("**/api/portal/nyc-tlc/metrics-assistant?month=2024-02",
