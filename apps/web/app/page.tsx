@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMobileNavigation } from "./use-mobile-navigation";
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, Boxes, Building2, CheckCheck,
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, ClipboardCheck, Cloud,
@@ -111,7 +112,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [signOutError, setSignOutError] = useState(false);
   const [query, setQuery] = useState("");
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const { open: mobileOpen, setOpen: setMobileOpen, panel, main, trigger } = useMobileNavigation(900);
   const [sortNew, setSortNew] = useState(true);
   const [selected, setSelected] = useState<EventRow | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
@@ -148,9 +149,10 @@ export default function Home() {
     setSignOutError(true);
   };
   return <div className="shell">
-    {mobileOpen && <button className="mobile-backdrop" onClick={() => setMobileOpen(false)} aria-label="Close menu"/>}
-    <aside className={"sidebar " + (mobileOpen ? "sidebar-open" : "")}>
-      <div className="brand"><div className="brand-mark"><Plane size={23} strokeWidth={2.2}/></div><div><div className="brand-name">Data<span>Nexus</span><sup>AI</sup></div><div className="brand-sub">ENTERPRISE INTELLIGENCE</div></div></div>
+    <a className="skip-link" href="#main-content">Skip to main content</a>
+    {mobileOpen && <div className="mobile-backdrop" onClick={() => setMobileOpen(false)} aria-hidden="true"/>}
+    <aside ref={panel} id="portal-navigation" className={"sidebar " + (mobileOpen ? "sidebar-open" : "")} role={mobileOpen?"dialog":undefined} aria-modal={mobileOpen||undefined} aria-label="Navigation menu">
+      <div className="brand"><div className="brand-mark"><Plane size={23} strokeWidth={2.2}/></div><div><div className="brand-name">Data<span>Nexus</span><sup>AI</sup></div><div className="brand-sub">ENTERPRISE INTELLIGENCE</div></div><button className="sidebar-close" type="button" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu"><X size={18}/></button></div>
       <div className="workspace-switch"><div className="workspace-avatar"><Command size={18}/></div><div className="workspace-info"><strong>Aviation Workspace</strong><span>Tenant {overview?.workspace?.tenant_id || "local"} · Development</span></div><ChevronDown size={15}/></div>
       <div className="nav-area">{nav.map(group => <div className="nav-group" key={group.heading}><div className="nav-heading">{group.heading}</div>{group.items.map(item =>
         <button key={item.id} className={"nav-item " + (view === item.id ? "active" : "")} onClick={() => setPage(item.id)}>
@@ -161,9 +163,9 @@ export default function Home() {
         <div className="profile"><div className="profile-avatar">DN</div><div><strong>{overview?.workspace?.username || "Local operator"}</strong><span>{overview?.workspace?.role || "admin"} · Local session</span></div><button className="profile-signout" title="Sign out" aria-label="Sign out" onClick={() => void signOut()}><LogOut size={17}/></button></div>
       </div>
     </aside>
-    <main className="main">
+    <main ref={main} id="main-content" tabIndex={-1} className="main">
       <header className="topbar">
-        <div className="breadcrumb"><button className="mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu size={21}/></button><span>Workspace</span><ChevronRight size={15}/><strong>{pages[view].name}</strong></div>
+        <div className="breadcrumb"><button ref={trigger} className="mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Open navigation" aria-expanded={mobileOpen} aria-controls="portal-navigation"><Menu size={21}/></button><span>Workspace</span><ChevronRight size={15}/><strong>{pages[view].name}</strong></div>
         <div className="top-actions"><span className="environment-badge"><span className="status-dot"/> LOCAL DEVELOPMENT</span><button className="top-icon" onClick={() => setPage("quality")} aria-label="Open data quality"><Bell size={19}/></button><button className="top-icon" onClick={() => setPage("settings")} aria-label="Open settings"><CircleHelp size={19}/></button><button className="top-avatar top-avatar-button" title="Sign out" aria-label="Sign out" onClick={() => void signOut()}>DN</button></div>
       </header>
       <div className="content">

@@ -295,5 +295,44 @@ class BrowserAcceptanceTests(unittest.TestCase):
             "href", "/metrics-assistant"
         )
 
+    def test_13_historical_workspace_keyboard_menu_and_reflow(self):
+        self.page.set_viewport_size({"width": 320, "height": 800})
+        self.page.route("**/api/portal/nyc-tlc/reporting", lambda route: route.fulfill(json={
+            "source_month": "2024-01", "source_sha256": "b" * 64,
+            "validated_source_rows": 2964624, "silver_rows": 2926996,
+            "in_month_trip_count": 2926979, "outside_month_trip_count": 17,
+            "quarantined_rows": 37628, "in_month_days": 31, "outside_month_days": 4,
+            "daily": [{"date": "2024-01-01", "trip_count": 4, "distance_sum": 6,
+                       "total_amount_sum": 50, "within_source_month": True}],
+        }))
+        page = self.open("historical")
+        expect(page.get_by_role("heading", name="Historical daily analytics")).to_be_visible()
+        for width in (320, 640):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), width)
+
+        page.keyboard.press("Tab")
+        skip = page.get_by_role("link", name="Skip to main content")
+        expect(skip).to_be_focused()
+        self.assertEqual(skip.evaluate("element => getComputedStyle(element).outlineStyle"), "solid")
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("main")).to_be_focused()
+        page.keyboard.press("Tab")
+        trigger = page.get_by_role("button", name="Open menu")
+        expect(trigger).to_be_focused()
+        page.keyboard.press("Enter")
+        menu = page.get_by_role("dialog", name="Navigation menu")
+        close = menu.get_by_role("button", name="Close navigation menu")
+        expect(close).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(menu.get_by_role("link", name="Dubai Property UI")).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(close).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(menu).to_have_count(0)
+        expect(trigger).to_be_focused()
+        expect(trigger).to_have_attribute("aria-expanded", "false")
+
 if __name__ == "__main__":
     unittest.main()

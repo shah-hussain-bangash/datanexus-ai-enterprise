@@ -77,13 +77,24 @@ def check_browser(origin, username, password, snapshot):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
-            page = browser.new_page()
+            page = browser.new_page(viewport={"width": 1280, "height": 1024})
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(origin + "/sign-in")
-            page.get_by_label("Username").fill(username)
-            page.get_by_label("Password", exact=True).fill(password)
-            page.get_by_role("button", name="Enter the workspace").click()
+            username_input = page.get_by_label("Username")
+            expect(username_input).to_be_visible()
+            page.keyboard.press("Tab")
+            expect(page.get_by_role("link", name="Skip to sign in")).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(page.get_by_role("main")).to_be_focused()
+            page.keyboard.press("Tab")
+            expect(username_input).to_be_focused()
+            username_input.fill(username)
+            page.keyboard.press("Tab")
+            password_input = page.get_by_label("Password", exact=True)
+            expect(password_input).to_be_focused()
+            password_input.fill(password)
+            page.keyboard.press("Enter")
             page.wait_for_url(origin + "/")
 
             page.goto(origin + "/workspaces?domain=mobility&view=historical")
@@ -102,6 +113,15 @@ def check_browser(origin, username, password, snapshot):
             page.get_by_role("button", name="Ask", exact=True).click()
             expect(page.get_by_role("heading", name="Outside this report’s scope")).to_be_visible()
             expect(page.get_by_role("region", name="Source citation")).to_have_count(0)
+
+            for width, height in ((640, 512), (320, 256)):
+                page.set_viewport_size({"width": width, "height": height})
+                for path in ("/sign-in", "/", "/workspaces?domain=mobility&view=historical", "/metrics-assistant"):
+                    page.goto(origin + path)
+                    if path.startswith("/workspaces"):
+                        expect(page.get_by_role("heading", name="Historical daily analytics")).to_be_visible(timeout=15_000)
+                    if page.evaluate("document.documentElement.scrollWidth") > width:
+                        raise AssertionError(f"{path} overflows the document at {width} CSS pixels")
             if errors:
                 raise RuntimeError(f"Uncaught browser errors: {errors}")
         finally:
@@ -150,6 +170,7 @@ def main():
             with serve(web_command, WEB, web_env, web_origin + "/sign-in", temp / "web.log"):
                 check_browser(web_origin, username, password, snapshot)
     print(json.dumps({"sign_in": "passed", "historical_reporting": "visible",
+                      "keyboard_sign_in": "passed", "reflow_widths_css_px": [640, 320],
                       "accepted_trips": snapshot["in_month_trip_count"],
                       "gold_sha256": snapshot["gold_sha256"], "profit_question": "unsupported",
                       "routing_mode": "deterministic", "model_enabled": False}))
