@@ -451,6 +451,47 @@ sessions and revocations survived all three restarts. Chromium also passed
 the real-data smoke using the same launcher. These results describe the
 local test setup. The Portal and API request handling were unchanged.
 
+## Exact taxi citation revision
+
+On 12 December 2026, the local Portal and API at
+`f01c90b85f32aae38af2f32783831d870839a9be` bound new taxi assistant citations
+to both the Gold file and the exact reporting-preview JSON. The API hashes the
+bytes it reads and verifies, and the Portal checks the preview fingerprint
+before showing the cited report. Previously saved Gold-only links still
+check the Gold fingerprint. Re-exporting the preview can give it a new
+fingerprint even when the underlying Gold and totals stay the same.
+
+The January 2024 test used a disposable copy of the real local snapshot and
+a disposable sign-in. Gold stayed at
+`83c48e046142632ba187db04ee5c72f64c9a10b5d2d6b9f23618699f24d4d180`.
+The first preview was
+`661e326a64e226ebede7f689c6f6bbee85ef59df05767f8a45ff4630d0dff14d`.
+The preview with a different export timestamp was
+`93cc3e8715c5fbe9f3031ee8c8b4e288e5becee35bcefc9fd3d666e87792a223`.
+Only the disposable preview was replaced.
+
+| Chromium check against the local production build | Observed result |
+| --- | --- |
+| Ask the supported trip-total question and follow the citation | The link opened the exact preview, and the answer was 2,926,979 trips. |
+| Replace the preview while keeping Gold fixed and reopen the old link | The report showed that the cited snapshot was no longer active, with no analytics visible. |
+| Follow the link to ask again | The same answer cited the new preview, and the report opened. |
+| Temporarily remove and then restore the replacement preview | The Portal returned HTTP 503 and showed the unavailable state. Restoring the preview made the new citation usable again. |
+
+```powershell
+& $py -B -m unittest discover -s tests
+npm --prefix apps/web run lint
+npm --prefix apps/web run build
+& $browser -B scripts/smoke_nyc_tlc_portal.py --api-python $py --data-root data/dev
+```
+
+All 312 Python tests and 13 Chromium acceptance tests passed. The API
+regression checks the fingerprint
+against the preview bytes and verifies that the report and assistant agree
+after a change. The browser regression uses synthetic responses to check
+replacement of the preview as well as the behavior of old Gold-only links.
+The real-data smoke used the deterministic question path with the model
+disabled. No provider data was published.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
