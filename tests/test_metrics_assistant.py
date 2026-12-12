@@ -1,5 +1,7 @@
 """Test citation scope, abstention and the signed-session API boundary."""
+import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sys
@@ -84,6 +86,7 @@ class MetricsAssistantApiTests(unittest.TestCase):
         self.body = {"question": "How many taxi trips were there?"}
         secret = "x" * 64
         scratch = Path(self.enterContext(TemporaryDirectory()))
+        self.scratch = scratch
         self.enterContext(patch.dict(os.environ, {
             "DATANEXUS_SESSION_SECRET": secret, "DATANEXUS_ADMIN_USERNAME": "unit_admin",
             "DATANEXUS_ADMIN_PASSWORD_HASH": "unused-in-token-tests", "DATANEXUS_ADMIN_TENANT": "demo",
@@ -124,6 +127,83 @@ class MetricsAssistantApiTests(unittest.TestCase):
             response = self.client.post(self.path, json=self.body, headers=self.headers)
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json(), {"detail": "Local historical reporting evidence unavailable"})
+
+    def test_changed_daily_distribution_requires_matching_gold_evidence(self):
+        folder = self.scratch / "nyc_tlc/silver_gold_2024_01"
+        folder.mkdir(parents=True)
+        preview = folder / "reporting_preview.json"
+
+        def publish(report, gold_bytes):
+            silver = report["in_month_trip_count"] + 9000
+            manifest = {
+                "stage": "local_unapproved_silver_gold", "period": "2024-01",
+                "source_sha256": "a" * 64, "silver_rows": silver,
+                "daily_trip_counts": {row["date"]: row["trip_count"] for row in report["daily"]},
+            }
+            files = {
+                "gold_sha256": ("gold_daily_trips.parquet", gold_bytes),
+                "silver_sha256": ("silver_trips.parquet", b"synthetic Silver"),
+                "transform_manifest_sha256": ("transform_manifest.json", json.dumps(manifest).encode()),
+            }
+            result = {
+                **report, "stage": "local_historical_reporting_preview",
+                "source_sha256": manifest["source_sha256"], "silver_rows": silver,
+            }
+            for key, (name, content) in files.items():
+                (folder / name).write_bytes(content)
+                result[key] = hashlib.sha256(content).hexdigest()
+            preview.write_text(json.dumps(result), encoding="utf-8")
+            return result
+
+        old = publish(snapshot(), b"synthetic Gold revision 1")
+        question = {"question": "Which day had the most trips?"}
+        with patch.dict(os.environ, {"DATANEXUS_DATA_ROOT": str(self.scratch)}):
+            answer = self.client.post(self.path, json=question, headers=self.headers)
+            self.assertEqual(answer.status_code, 200)
+            self.assertEqual(answer.json()["value"], {"trips": 100, "dates": ["2024-01-02", "2024-01-05"]})
+            self.assertEqual(answer.json()["citations"][0]["gold_sha256"], old["gold_sha256"])
+
+            tampered = json.loads(preview.read_text(encoding="utf-8"))
+            tampered["daily"][0]["trip_count"] += 98
+            tampered["daily"][1]["trip_count"] -= 98
+            preview.write_text(json.dumps(tampered), encoding="utf-8")
+            rejected = self.client.post(self.path, json=question, headers=self.headers)
+            self.assertEqual(rejected.status_code, 503)
+            self.assertEqual(set(rejected.json()), {"detail"})
+
+            changed = snapshot()
+            changed["daily"][0]["trip_count"] = 122
+            changed["in_month_trip_count"] += 117
+            new = publish(changed, b"synthetic Gold revision 2")
+            answer = self.client.post(self.path, json=question, headers=self.headers)
+            self.assertEqual(answer.status_code, 200)
+            self.assertEqual(answer.json()["value"], {"trips": 122, "dates": ["2024-01-01"]})
+            self.assertEqual(answer.json()["citations"][0]["gold_sha256"], new["gold_sha256"])
+            self.assertNotEqual(old["gold_sha256"], new["gold_sha256"])
+
+    def test_model_timeout_abstains_without_breaking_exact_questions(self):
+        router = sys.modules[self.portal.route_question.__module__]
+        with (
+            patch.dict(os.environ, {"DATANEXUS_METRICS_MODEL": router.MODEL}),
+            patch.object(router, "HTTPConnection") as connection,
+            patch.object(self.portal, "read_preview", return_value=snapshot()) as read,
+        ):
+            connection.return_value.getresponse.side_effect = TimeoutError("fixture timeout")
+            response = self.client.post(
+                self.path, json={"question": "what was the taxi volume"}, headers=self.headers,
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["status"], "unsupported")
+            self.assertEqual(response.json()["citations"], [])
+            self.assertNotIn("value", response.json())
+            read.assert_not_called()
+            connection.return_value.close.assert_called_once()
+
+            exact = self.client.post(self.path, json=self.body, headers=self.headers)
+            self.assertEqual(exact.status_code, 200)
+            self.assertEqual(exact.json()["value"], {"trips": 345})
+            self.assertEqual(exact.json()["routing"], "exact_question")
+            connection.assert_called_once()
 
 
 if __name__ == "__main__":

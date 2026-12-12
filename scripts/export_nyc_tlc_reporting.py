@@ -71,6 +71,10 @@ def build_snapshot(root, target=None):
                      "within_source_month":day.isoformat().startswith(month+"-")})
     if sum(row["trip_count"] for row in rows)!=accepted:
         raise ValueError("Gold aggregate trip count does not reconcile")
+    if "daily_trip_counts" in meta and meta["daily_trip_counts"] != {
+        row["date"]: row["trip_count"] for row in rows
+    }:
+        raise ValueError("Gold daily trip counts do not match the transform")
     rows.sort(key=lambda x:x["date"])
     in_scope=[r for r in rows if r["within_source_month"]]
     out_scope=[r for r in rows if not r["within_source_month"]]

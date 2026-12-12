@@ -84,7 +84,9 @@ export default function Assistant() {
               {answer.citations.map((cite) => (
                 <section key={cite.source_id + cite.gold_sha256} className={styles.citation} aria-label="Source citation">
                   <h4>Source citation</h4>
-                  <Link href="/workspaces?domain=mobility&view=historical">NYC Yellow Taxi Gold reporting</Link>
+                  <Link href={`/workspaces?domain=mobility&view=historical&gold=${encodeURIComponent(cite.gold_sha256)}#taxi-gold-reporting`}>
+                    NYC Yellow Taxi Gold reporting
+                  </Link>
                   <dl>
                     <div><dt>Date range</dt><dd>{cite.start} to {cite.end}</dd></div>
                     <div><dt>Fields</dt><dd>{cite.fields.join(", ")}</dd></div>

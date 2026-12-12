@@ -175,6 +175,7 @@ def transform(source_file, validation_file, output_dir, batch_size=16384):
             "silver_rows": accepted,
             "quarantined_rows": rejected,
             "gold_days": len(daily),
+            "daily_trip_counts": {row["pickup_date"].isoformat(): row["trip_count"] for row in daily},
             "rejection_reasons": dict(sorted(reasons.items())),
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
             "approved_snapshot": None, "license_review": "pending",

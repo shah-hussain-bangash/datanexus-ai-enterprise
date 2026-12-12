@@ -80,8 +80,13 @@ class LocalReportingTests(unittest.TestCase):
    self.assertEqual(api.read_preview(d), snapshot)
    manifest = root / "transform_manifest.json"
    metadata = json.loads(manifest.read_text(encoding="utf-8"))
-   manifest.write_text(json.dumps({**metadata, "schema_version": 2}), encoding="utf-8")
    alternate = root / "alternate.json"
+   metadata["daily_trip_counts"] = {"2024-01-02": 1, "2024-02-01": 2}
+   manifest.write_text(json.dumps(metadata), encoding="utf-8")
+   with self.assertRaisesRegex(ValueError, "Gold daily trip counts do not match the transform"):
+    publisher.build_snapshot(root, alternate)
+   self.assertFalse(alternate.exists())
+   manifest.write_text(json.dumps({**metadata, "schema_version": 2}), encoding="utf-8")
    with self.assertRaisesRegex(ValueError, "Unsupported local transform schema version"):
     publisher.build_snapshot(root, alternate)
    self.assertFalse(alternate.exists())

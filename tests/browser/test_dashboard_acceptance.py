@@ -263,5 +263,37 @@ class BrowserAcceptanceTests(unittest.TestCase):
         page.get_by_text("Sign in to access historical reporting.").wait_for(timeout=15000)
         self.assertEqual(panel.locator(".tlc-explorer").count(),0)
 
+    def test_12_assistant_citation_distinguishes_replaced_gold(self):
+        cited = "a" * 64
+        report = {
+            "source_month": "2024-01", "source_sha256": "b" * 64, "gold_sha256": cited,
+            "daily": [{"date": "2024-01-01", "trip_count": 4, "distance_sum": 6,
+                       "total_amount_sum": 50, "within_source_month": True}],
+        }
+        self.context.add_cookies([{"name": "datanexus_session", "value": "browser-fixture", "url": BASE}])
+        self.page.route("**/api/portal/nyc-tlc/reporting", lambda route: route.fulfill(json=report))
+        self.page.route("**/api/portal/nyc-tlc/metrics-assistant", lambda route: route.fulfill(json={
+            "status": "answered", "answer": "Synthetic fixture answer",
+            "citations": [{"source_id": "nyc_tlc_yellow_taxi.local_gold", "gold_sha256": cited,
+                           "start": "2024-01-01", "end": "2024-01-31", "fields": ["in_month_trip_count"]}],
+        }))
+        self.page.goto(BASE + "/metrics-assistant")
+        self.page.get_by_label("Your question").fill("How many taxi trips were there?")
+        self.page.get_by_role("button", name="Ask", exact=True).click()
+        self.page.get_by_role("link", name="NYC Yellow Taxi Gold reporting").click()
+        panel = self.page.get_by_role("article", name="Local NYC TLC Gold reporting")
+        expect(panel.locator(".tlc-explorer")).to_be_visible()
+        self.assertIn("gold=" + cited, self.page.url)
+
+        report["gold_sha256"] = "c" * 64
+        self.page.reload()
+        expect(panel.get_by_role("status")).to_have_text(
+            "The cited Gold snapshot is no longer active. Ask again using the active snapshot."
+        )
+        expect(panel.locator(".tlc-explorer")).to_have_count(0)
+        expect(panel.get_by_role("link", name="Ask again using the active snapshot")).to_have_attribute(
+            "href", "/metrics-assistant"
+        )
+
 if __name__ == "__main__":
     unittest.main()

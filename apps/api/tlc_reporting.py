@@ -52,6 +52,10 @@ def read_preview(data_root, requested_month=DEFAULT_REPORTING_MONTH):
     if any(not isinstance(row,dict) or not re.fullmatch(r"20\d{2}-\d{2}-\d{2}",str(row.get("date","")))
            or type(row.get("trip_count"))!=int or row["trip_count"]<0 for row in daily):
         raise ValueError("Invalid reporting row")
+    if "daily_trip_counts" in manifest:
+        counts = {row["date"]: row["trip_count"] for row in daily}
+        if len(counts) != len(daily) or counts != manifest["daily_trip_counts"]:
+            raise ValueError("Reporting daily trip counts do not match the transform")
     if sum(x["trip_count"] for x in daily)!=content.get("silver_rows"):
         raise ValueError("Reporting total mismatch")
     return content
