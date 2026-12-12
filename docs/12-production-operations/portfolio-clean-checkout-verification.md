@@ -319,14 +319,53 @@ configured local model, run:
 & $py -B scripts/evaluate_taxi_assistant.py --candidate . --data-root data/dev --suite fresh
 ```
 
+## Signed-in Portal accessibility checks
+
+On 12 December 2026, the local Chromium run compared `06b784f` with
+`31f10ced3255d3169c5321687d57816d9943dd77` using the production Next.js build, a disposable operator and
+the pinned January Gold snapshot. The sign-in route, Portal home, historical
+workspace and taxi assistant were included.
+
+| Check | Observed before and after |
+| --- | --- |
+| Keyboard and visible focus | At narrow widths, Tab reached controls in the offscreen home and workspace menus. Now the first Tab reaches a visible skip link. The workspace drawer moves focus to its close button, wraps Tab in both directions, and restores focus to **Open menu** on Escape. |
+| Authenticated journey | The sign-in skip link moved focus to the form area. Tab reached Username and Password in order, and Enter submitted. After login, the historical explorer appeared and the assistant displayed 2,926,979 trips with the expected Gold fingerprint. |
+| Reflow | At a 320 CSS pixel viewport, the home and historical documents previously measured 341 and 380 CSS pixels wide. Both now fit 320. The four routes fit at 640 and 320 CSS pixels, equivalent to the horizontal space at 200% and 400% zoom from a 1280 CSS pixel viewport. Wide data tables can scroll within their own containers. |
+| Contrast | The six sampled text colors improved from below 4.5:1 to at least 5.52:1, using computed colors and the lighter stop for the selected gradients. |
+
+| Sampled text | Before | After |
+| --- | ---: | ---: |
+| Sign-in submit label | 2.14:1 | 6.56:1 |
+| Sign-in help | 3.33:1 | 5.59:1 |
+| Active workspace tab | 2.52:1 | 5.52:1 |
+| Historical evidence description | 3.68:1 | 5.92:1 |
+| Historical evidence rows | 3.27:1 | 6.17:1 |
+| Historical evidence caveat | 3.63:1 | 6.25:1 |
+
+The checks use the [WCAG 2.2 contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+and [reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html) criteria
+as references. The width checks used Chromium viewport sizing. Native
+browser zoom controls, screen-reader checks and a site-wide review remain
+outside this evidence.
+
+```powershell
+npm --prefix apps/web run build
+& $browser -B scripts/smoke_nyc_tlc_portal.py --api-python $py
+& $browser -B -m unittest discover -s tests/browser -p test_dashboard_acceptance.py -v
+```
+
+The real-data smoke passed. The browser suite also passed all 13 tests
+against the production build, including the new keyboard and reflow
+regression with synthetic reporting data. All 312 locked Python tests passed.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
 leave the local environment or be used in a pilot. The next local engineering
-deliverable is an accessibility check of the authenticated Portal journey,
-including keyboard navigation, focus, contrast and zoom. Each production
-gate still needs its own approved evidence.
+deliverable is a bounded workload and recovery measurement for the authenticated
+historical reporting journey. Each production gate still needs its own
+approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
