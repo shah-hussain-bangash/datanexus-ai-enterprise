@@ -49,12 +49,23 @@ recorded source time.
 
 Edit and save this PBIP project. The authoring computer's dashboard-only watcher
 waits for a stable save, sanitizes machine-specific paths, and publishes additions
-and edits to the Unified PBIP entry point, report, and semantic model. Shared
+and edits to the Unified PBIP entry point, report, and semantic model on the
+`codex/powerbi-dashboard-sync` review branch. Review its diff in a pull
+request before applying it to the release. Shared
 documentation, exporters, and other Power BI projects stay outside its publish
 scope. If a tracked Unified file disappears, the watcher pauses publishing so
-the removal can be reviewed. Automatic uploads use existing Git credentials
-and require the authoring computer to be running and online.
+the removal can be reviewed. It also stops on unexpected tracked changes or
+divergent branch history in its isolated checkout.
 
-PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
-credentials, and logs remain local. This is editable report source, not a live
-Power BI Service deployment. Refresh requires the corresponding local artifacts.
+Stop any previous watcher before installing a replacement. The review watcher
+uses a new `checkout-review` directory under its sync state folder. Use
+`--prepare <separate-local-directory>` to review a sanitized package without
+contacting Git. Use `--once` for a single review-branch upload, `--start` for
+automatic review-branch uploads and `--stop` to pause the watcher. Keep the
+same `--source` and `--state` paths for repeat runs.
+
+The watcher publishes known PBIR and TMDL definition files plus the project’s
+theme. Imported files, caches, unapplied queries and unrelated JSON stay out
+of the prepared and synced package. As part of PR review, inspect saved filter
+values, bookmarks and model expressions for private values. Power BI can
+persist them in definition metadata. [Microsoft’s PBIR format guide](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report)
