@@ -140,7 +140,8 @@ def local_portal(api_python, data_root, state):
     ).strip()
     api_port, web_port = loopback_ports()
     api_origin = f"http://127.0.0.1:{api_port}"
-    web_origin = f"http://localhost:{web_port}"
+    # Use the listener's address to keep hostname lookup and fallback out of readiness and load timing.
+    web_origin = f"http://127.0.0.1:{web_port}"
     api_env = {
         **env,
         "DATANEXUS_DATA_ROOT": str(data_root),
