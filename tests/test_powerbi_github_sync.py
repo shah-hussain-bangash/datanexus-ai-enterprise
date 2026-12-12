@@ -54,7 +54,7 @@ class PowerBISyncTests(unittest.TestCase):
             root = Path(temp)
             remote = root / "remote.git"
             state = root / "sync"
-            checkout = root / "seed"
+            seed = checkout = root / "seed"
             state.mkdir()
             watcher.git(root, "init", "--bare", "--initial-branch=main", str(remote))
             watcher.git(state, "clone", remote.as_posix(), str(checkout))
@@ -107,6 +107,25 @@ class PowerBISyncTests(unittest.TestCase):
                 incomplete = {key: value for key, value in local_files.items() if key != page}
                 with self.assertRaisesRegex(ValueError, "missing Unified project file"):
                     watcher.sync(incomplete, state)
+
+                (seed / "unrelated.txt").write_text("Unrelated main change", encoding="utf-8")
+                watcher.git(seed, "add", "--", "unrelated.txt")
+                watcher.git(seed, "commit", "-m", "Advance main independently")
+                watcher.git(seed, "push", "origin", "HEAD:main")
+                main = watcher.git(remote, "rev-parse", "main")
+                with self.assertRaisesRegex(RuntimeError, "fast-forward"):
+                    watcher.sync(local_files, state)
+                self.assertEqual(watcher.git(remote, "rev-parse", review), updated)
+                self.assertEqual(watcher.git(remote, "rev-parse", "main"), main)
+
+                watcher.git(seed, "fetch", "origin", f"refs/heads/{review}")
+                watcher.git(seed, "merge", "--no-ff", "-m", "Integrate reviewed changes", "FETCH_HEAD")
+                watcher.git(seed, "push", "origin", "HEAD:main")
+                main = watcher.git(remote, "rev-parse", "main")
+                updated = watcher.sync(local_files, state)
+                self.assertEqual(updated, main)
+                self.assertEqual(watcher.git(remote, "rev-parse", review), main)
+                self.assertEqual(watcher.git(remote, "rev-parse", "main"), main)
 
                 watcher.git(checkout, "rm", "--", watcher.PREFIX + "/DataNexus_Interactive_Dashboard.pbip")
                 watcher.git(checkout, "commit", "-m", "Simulate a pending legacy deletion")
