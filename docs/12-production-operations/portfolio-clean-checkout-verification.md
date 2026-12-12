@@ -227,6 +227,60 @@ those reported forecast comparisons.
   shown to have existed at that timestamp. The April outcomes are
   evaluation labels only.
 
+#### April forecast results
+
+The [protocol commit](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/commit/c1c86bf511e93a20fcc5859793544f1dd469cdd1)
+was pushed before the run. The seven predictions were written and hashed
+before acquiring April data. The frozen prediction SHA-256 was
+`d0f1679c17a9998a3fd3fca384ac5198098d213864e8bf817e24818e4309aa43`.
+The downloaded file passed the full validation scan. The transform reconciled
+3,514,289 source rows to 3,456,477 accepted and 57,812 quarantined. Nine
+accepted rows fell outside the source month, leaving 3,456,468 trips across
+all 30 April dates. The seven prespecified dates contained 858,964 trips.
+
+| April artifact | SHA-256 |
+| --- | --- |
+| Official TLC Parquet | `ce37f736c7cf9e92164c850ef2b502a8f7bb590fc1804b6edbcb80293da01b89` |
+| Gold Parquet | `b0f27e3f371ae46229cb87f38096c9191b1c0130a59a8a7f59a3b149f6b71747` |
+| Reporting preview | `d104cfbe68982a475c08f5ea5181b52c252706746660eb879c3adaecf18e1017` |
+| Local score report | `99a485d67d2750fda1eb3b8ca191ee83a957aafb4ea612edad83f2ca6cb10b04` |
+
+| Baseline | WAPE | MAE in trips | Signed bias in trips |
+| --- | ---: | ---: | ---: |
+| Seven-day seasonal | 9.58% | 11,756.57 | −11,756.57 |
+| Last observation | 22.35% | 27,428.29 | −26,251.14 |
+| March weekday mean | 7.71% | 9,458.54 | −9,042.19 |
+
+| April date | Seven-day seasonal absolute error | Last-observation absolute error | Weekday-mean absolute error |
+| --- | ---: | ---: | ---: |
+| 1 | 530 | 4,120 | 1,457.25 |
+| 2 | 18,500 | 32,884 | 18,711.25 |
+| 3 | 18,026 | 40,842 | 15,913.00 |
+| 4 | 4,798 | 38,644 | 6,447.50 |
+| 5 | 14,544 | 35,599 | 13,539.00 |
+| 6 | 18,667 | 32,678 | 5,645.80 |
+| 7 | 7,231 | 7,231 | 4,496.00 |
+
+The March weekday mean had the lowest WAPE on this seven-day window.
+All three baselines underpredicted overall. The two checked-in baselines
+reproduced the frozen predictions and agreed with an independent
+calculation of all three metrics. To repeat, substitute month 4 in the
+clean-checkout acquisition, validation, transformation and export commands.
+Then run the pinned #39 evaluator with the March and April previews supplied
+in that order via `--snapshot`, using `--next-month-holdout`. For the
+weekday mean, group March rows by weekday and score each corresponding
+mean against the report's `holdout_rows`, without intermediate rounding.
+The raw file, predictions and scores remain in local ignored storage.
+
+TLC describes a typical two-month publication delay. A direct HTTP check
+on 12 December 2026 reported `Last-Modified` on 22 May 2024 for the
+March archive object. That header describes the served version. The
+first-publication time of the training data was not independently
+verified. March was therefore treated as retrospectively supplied at
+the 31 March decision timestamp. A live forecast would require a named
+input that can be shown to arrive before prediction time.
+[TLC publication schedule](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
+
 ## Standalone Power BI Desktop acceptance
 
 On 12 December 2026, a fresh extraction from draft revision
