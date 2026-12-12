@@ -270,14 +270,63 @@ separate evidence.
 Run the browser suite against an isolated production build at
 `DATANEXUS_BASE_URL`. The exact fresh-month reproduction commands are above.
 
+## Taxi assistant scope evaluation
+
+On 12 December 2026, the [evaluation runner](../../scripts/evaluate_taxi_assistant.py)
+froze the scope questions and January Gold fingerprint at
+`a98abfcd1697cea0c5944428538a860c9beec380` before the first run.
+The runner scores the numerical answers and citations against the pinned
+Gold file. The reference values are 2,926,979 total trips, a peak of
+109,088 trips on 18 January, 94,418.68 trips per day, and coverage from
+1 through 31 January 2024.
+
+The 27 checks consist of four exact-question controls, four new supported
+paraphrases, 16 abstentions and three access or request-scope checks.
+The abstention cases cover annual or partial-period requests, other or mixed
+datasets, distance or hourly rates, and money or currency conversions.
+A passing abstention has no numeric value or citation.
+
+The first run passed **26/27**. The first model-routed paraphrase returned
+unsupported after 5,143 ms, consistent with the router's five-second
+timeout. All 16 scope abstentions passed. The model's residency before that
+run was unmeasured. The rerun at `3ad35a5a43a7db16ef8f6eb8947211a89df8c11f`
+confirmed Qwen3 was already resident and passed all checks. It used the
+same cases, reporting data and production routing code.
+
+| Suite | Passed | Loopback model requests | Median / maximum API time for model-routed requests | Local report SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| Scope boundary, first run | 26/27 | Unmeasured | First model-routed question took 5,143 ms | `7f498421535209bb94adec98860850dc17bb78acc97a620e4df11206f54c8f3b` |
+| Scope boundary, warm rerun | 27/27 | 20 | 220 / 458 ms | `4cc04ab2f6eaa7db6f9021aeb9920270f6272c6f3fd95b0da258faf4dd8c076f` |
+| Original regression, warm | 23/23 | 11 | 192 / 415 ms | `e868372624346495cd7ba8577998de851244c18c2fae34c381c701f6624ed821` |
+| Earlier fresh suite, warm | 19/19 | 13 | 215 / 329 ms | `351383051846a40fea13933fe495ade0ab57e32e9b90239f87df8e76cd9a798d` |
+
+The live loopback model was `qwen3:8b` with SHA-256
+`500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`.
+The routing system prompt SHA-256 was
+`4f78e1996e6e63a490362ab2e477c2e928ae9cf2dbc27c952cc23b17d30f9a47`.
+Usage counts are model-request attempts. Token counts were unmeasured.
+The latencies are from authenticated requests in the local harness, with
+no claim about deployed performance. The questions and scoring reviewed
+here are in English. All 312 locked-environment tests also passed.
+Independent human review is pending.
+
+With the locked environment, the pinned January Gold snapshot and the
+configured local model, run:
+
+```powershell
+& $py -B scripts/evaluate_taxi_assistant.py --candidate . --data-root data/dev --suite boundary
+& $py -B scripts/evaluate_taxi_assistant.py --candidate . --data-root data/dev --suite regression
+& $py -B scripts/evaluate_taxi_assistant.py --candidate . --data-root data/dev --suite fresh
+```
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
 leave the local environment or be used in a pilot. The next local engineering
-deliverable is freezing reference answers for a fresh assistant boundary
-evaluation, including period, dataset, unit and currency ambiguity.
-Each production gate still needs its own approved evidence.
+deliverable is an accessibility check of the authenticated Portal journey,
+including keyboard navigation, focus, contrast and zoom. Each production
+gate still needs its own approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
