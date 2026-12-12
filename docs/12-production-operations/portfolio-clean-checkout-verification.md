@@ -281,6 +281,9 @@ the 31 March decision timestamp. A live forecast would require a named
 input that can be shown to arrive before prediction time.
 [TLC publication schedule](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
 
+The [separate archive-lag evaluation](../08-machine-learning/taxi-publication-lag-evaluation.md)
+tests how using an older source month affects the same-window forecast comparison.
+
 ## Standalone Power BI Desktop acceptance
 
 On 12 December 2026, a fresh extraction from draft revision
