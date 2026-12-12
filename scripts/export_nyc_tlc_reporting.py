@@ -75,6 +75,11 @@ def build_snapshot(root, target=None):
         row["date"]: row["trip_count"] for row in rows
     }:
         raise ValueError("Gold daily trip counts do not match the transform")
+    if "daily_reporting_values" in meta and meta["daily_reporting_values"] != {
+        row["date"]: {"distance_sum": row["distance_sum"], "total_amount_sum": row["total_amount_sum"]}
+        for row in rows
+    }:
+        raise ValueError("Gold daily reporting values do not match the transform")
     rows.sort(key=lambda x:x["date"])
     in_scope=[r for r in rows if r["within_source_month"]]
     out_scope=[r for r in rows if not r["within_source_month"]]

@@ -95,6 +95,45 @@ class LocalReportingTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,"Unapproved reporting source state"):
     api.read_preview(d)
 
+ def test_daily_reporting_values_are_bound_to_the_transform(self):
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError:
+        self.skipTest("Optional PyArrow not installed")
+    with tempfile.TemporaryDirectory() as directory:
+        data_root = Path(directory)
+        root = data_root / "nyc_tlc/silver_gold_2024_01"
+        write_transform_fixture(root, pa, pq)
+        manifest = root / "transform_manifest.json"
+        metadata = json.loads(manifest.read_text(encoding="utf-8"))
+        metadata["daily_reporting_values"] = {
+            "2024-01-02": {"total_amount_sum": 20.0, "distance_sum": 3.0},
+            "2024-02-01": {"total_amount_sum": 8.0, "distance_sum": 1.0},
+        }
+        manifest.write_text(json.dumps(metadata), encoding="utf-8")
+        snapshot = publisher.build_snapshot(root)
+        self.assertEqual(api.read_preview(data_root)["daily"], snapshot["daily"])
+        preview = root / "reporting_preview.json"
+        for field, value in (("total_amount_sum", 21.0), ("distance_sum", 4.0), ("distance_sum", True)):
+            changed = json.loads(json.dumps(snapshot))
+            changed["daily"][1 if value is True else 0][field] = value
+            preview.write_text(json.dumps(changed), encoding="utf-8")
+            with self.subTest(field=field, value=value):
+                with self.assertRaisesRegex(ValueError, "daily reporting values"):
+                    api.read_preview(data_root)
+        scope_changed = json.loads(json.dumps(snapshot))
+        scope_changed["daily"][1]["within_source_month"] = True
+        preview.write_text(json.dumps(scope_changed), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "date scope"):
+            api.read_preview(data_root)
+        metadata["daily_reporting_values"]["2024-02-01"]["distance_sum"] = 2.0
+        manifest.write_text(json.dumps(metadata), encoding="utf-8")
+        alternate = root / "alternate.json"
+        with self.assertRaisesRegex(ValueError, "Gold daily reporting values"):
+            publisher.build_snapshot(root, alternate)
+        self.assertFalse(alternate.exists())
+
  def test_concurrent_publication_keeps_one_complete_snapshot(self):
     try:
         import pyarrow as pa

@@ -639,6 +639,35 @@ replacement of the preview as well as the behavior of old Gold-only links.
 The real-data smoke used the deterministic question path with the model
 disabled. No provider data was published.
 
+## Taxi reporting dollar and mileage verification
+
+On 12 December 2026, a fresh January transform used the recorded official
+archive. Its Gold Parquet retained SHA-256
+`83c48e046142632ba187db04ee5c72f64c9a10b5d2d6b9f23618699f24d4d180`.
+The transform now records the rounded daily dollar and mileage figures.
+The reporting exporter checks these figures against Gold, and the API
+checks that the preview agrees with the same fingerprinted manifest.
+
+The authenticated API and the taxi-only Power BI export reconciled on
+all 31 January dates. They reported **2,926,979 trips**, **USD
+80,339,725.08** in reported trip totals, and **10,714,036.37 miles**.
+The test altered only disposable artifacts. The last verified Power BI
+export stayed byte-identical during each refusal.
+
+| Disposable fault | Authenticated API | Taxi-only Power BI export |
+| --- | --- | --- |
+| Change one daily dollar total in the preview | HTTP 503 | Refused the mismatched values |
+| Change one daily mileage figure in the preview | HTTP 503 | Refused the mismatched values |
+| Temporarily remove referenced Gold | HTTP 503 | Refused the missing file |
+
+Restoring the artifacts returned the API to HTTP 200. The export's
+SHA-256 was `dfc19d133e623a94d438e9a192f98f49a21948bc74bff480debec36307d172b6`.
+The 313 Python tests passed, including the newer-manifest, legacy fixture,
+and Power BI regression checks. Re-run the
+[January reproduction](#reproduce-the-january-journey) to generate a
+preview that includes the new checks. Earlier manifests remain readable
+with their original validation scope.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external

@@ -176,13 +176,22 @@ def transform(source_file, validation_file, output_dir, batch_size=16384):
             "quarantined_rows": rejected,
             "gold_days": len(daily),
             "daily_trip_counts": {row["pickup_date"].isoformat(): row["trip_count"] for row in daily},
+            "daily_reporting_values": {
+                row["pickup_date"].isoformat(): {
+                    "distance_sum": round(row["trip_distance_sum"], 2),
+                    "total_amount_sum": round(row["total_amount_sum"], 2),
+                }
+                for row in daily
+            },
             "rejection_reasons": dict(sorted(reasons.items())),
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
             "approved_snapshot": None, "license_review": "pending",
             "published_reporting": False, "enterprise_accepted": False,
             "caveat": "Local prototype artifacts only. No live service, tenant access policy, or release approval.",
         }
-        (staging / "transform_manifest.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        (staging / "transform_manifest.json").write_text(
+            json.dumps(summary, sort_keys=True, indent=2, allow_nan=False) + "\n", encoding="utf-8",
+        )
         staging.rename(output)
         return summary
     finally:

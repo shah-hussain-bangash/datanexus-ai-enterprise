@@ -20,6 +20,21 @@ Visit `http://127.0.0.1:13000/workspaces?domain=mobility&view=historical`. The *
 
 The reporting snapshot retains **all actual Gold dates** but separately reports `in_month_trip_count` and `outside_month_trip_count`. Gold's 35 pickup dates need not all be January. No February pickup is silently attributed to January. The amounts in `total_amount_sum` are trip total values in the source file (USD), not net business revenue.
 
+### Daily dollar and mileage verification
+
+New transforms record two-decimal dollar totals and mileage by pickup date.
+The JSON exporter checks those values against Gold. The protected API
+checks its preview against the same fingerprinted manifest and rejects
+alterations to the figures or date scope with HTTP 503. The historical
+Unified Power BI exporter compares the preview counts, dollars and mileage
+with Gold when the file is present. A preview that declares a Gold
+fingerprint requires its Gold file for that export.
+
+Older manifests remain readable by the API with their original integrity
+checks. To add the daily dollar and mileage checks to an older local preview,
+run the transform and reporting export into a fresh output directory using
+the [clean-checkout procedure](portfolio-clean-checkout-verification.md#reproduce-the-january-journey).
+
 ## February API verification
 
 The authenticated backend route `GET /api/v1/nyc-tlc/reporting` accepts

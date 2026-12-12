@@ -45,6 +45,25 @@ class UnifiedExportTests(unittest.TestCase):
             self.assertEqual((row["Activity"], row["Good"], row["Bad"]), (1, 1, 1))
             self.assertEqual((row["ValueTotal"], row["Secondary"]), (19.5, 2.7))
 
+            pq.write_table(pa.table({
+                "pickup_date": [datetime(2024, 1, 1).date(), datetime(2024, 2, 1).date()],
+                "trip_count": [1, 1],
+                "total_amount_sum": [19.5, 12.0],
+                "trip_distance_sum": [2.7, 1.2],
+            }), gold / "gold_daily_trips.parquet")
+            self.assertEqual(exporter.build(root, taxi_only=True)["daily"], export["daily"])
+            preview = gold / "reporting_preview.json"
+            snapshot = json.loads(preview.read_text(encoding="utf-8"))
+            snapshot["daily"][0]["total_amount_sum"] = 20.5
+            preview.write_text(json.dumps(snapshot), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "daily reporting values"):
+                exporter.build(root, taxi_only=True)
+            snapshot["gold_sha256"] = "a" * 64
+            preview.write_text(json.dumps(snapshot), encoding="utf-8")
+            (gold / "gold_daily_trips.parquet").unlink()
+            with self.assertRaisesRegex(ValueError, "missing its Gold file"):
+                exporter.build(root, taxi_only=True)
+
     def test_standalone_demo_archive_embeds_the_fictional_snapshot(self):
         bundle = ROOT / "dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip"
         self.assert_standalone_archive(bundle)

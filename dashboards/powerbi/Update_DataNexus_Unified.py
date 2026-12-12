@@ -7,6 +7,35 @@ Neither mode calls providers or writes to source artifacts.
 import argparse, datetime as dt, json, math, os, sqlite3, tempfile
 from pathlib import Path
 
+def taxi_preview_rows(folder, pq):
+    preview = json.loads((folder / "reporting_preview.json").read_text(encoding="utf-8"))
+    daily = preview["daily"]
+    gold_path = folder / "gold_daily_trips.parquet"
+    if "gold_sha256" in preview and not gold_path.is_file():
+        raise ValueError("Taxi reporting preview is missing its Gold file")
+    if gold_path.exists():
+        with gold_path.open("rb") as stream:
+            gold = pq.ParquetFile(stream)
+            row_count = gold.metadata.num_rows
+            if row_count > 400:
+                raise ValueError("Taxi Gold row count exceeds the reporting limit")
+            columns = ["pickup_date", "trip_count", "total_amount_sum", "trip_distance_sum"]
+            gold_rows = gold.read(columns=columns).to_pylist()
+        expected = {
+            row["pickup_date"].isoformat(): (row["trip_count"], round(row["total_amount_sum"], 2),
+                                            round(row["trip_distance_sum"], 2))
+            for row in gold_rows
+        }
+        amounts = ("total_amount_sum", "distance_sum")
+        if any(type(row.get("trip_count")) is not int
+               or any(type(row.get(field)) not in (int, float) for field in amounts) for row in daily):
+            raise ValueError("Invalid taxi daily reporting values")
+        actual = {row["date"]: (row["trip_count"], row["total_amount_sum"], row["distance_sum"]) for row in daily}
+        if len(actual) != len(daily) or len(expected) != row_count or actual != expected:
+            raise ValueError("Taxi daily reporting values do not match Gold")
+    return daily
+
+
 def build(repo, *, public_preview=False, synthetic_demo=False, taxi_only=False):
     if sum((public_preview, synthetic_demo, taxi_only)) > 1:
         raise ValueError('Choose only one reporting mode')
@@ -81,7 +110,7 @@ def build(repo, *, public_preview=False, synthetic_demo=False, taxi_only=False):
     import pyarrow.parquet as pq, pyarrow.compute as pc, pyarrow as pa
     counts=pc.value_counts(pc.cast(pq.read_table(root/'nyc_tlc/yellow_tripdata_2024-01.parquet',columns=['tpep_pickup_datetime']).column(0),pa.date32())).to_pylist()
     raw={str(x['values']):x['counts'] for x in counts}
-    daily=json.loads((root/'nyc_tlc/silver_gold_2024_01/reporting_preview.json').read_text(encoding='utf-8'))['daily']
+    daily=taxi_preview_rows(root/'nyc_tlc/silver_gold_2024_01', pq)
     accepted={x['date']:x for x in daily if x['date'].startswith('2024-01-')}
     for date in sorted({day for day in raw if day.startswith('2024-01-')} | accepted.keys()):
         x=accepted.get(date,{})

@@ -86,6 +86,9 @@ class TLCSilverGoldTests(unittest.TestCase):
             self.assertAlmostEqual(gold[0]["trip_distance_sum"], 5.0)
             self.assertAlmostEqual(gold[0]["total_amount_sum"], 24.0)
             self.assertEqual(result["daily_trip_counts"], {"2024-01-01": 2})
+            self.assertEqual(result["daily_reporting_values"], {
+                "2024-01-01": {"distance_sum": 5.0, "total_amount_sum": 24.0},
+            })
             self.assertEqual(len((output / "rejected_row_reasons.jsonl").read_text().splitlines()), 1)
             self.assertEqual(bronze.read_bytes(), raw)
             with self.assertRaises(FileExistsError):
