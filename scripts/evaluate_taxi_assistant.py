@@ -119,9 +119,11 @@ def evaluate(candidate, data_root, cases, *, expected_gold=None):
     with patch.object(sys, "path", [str(candidate / "apps/api"), *sys.path]):
         auth = importlib.import_module("auth")
         portal = importlib.import_module("main")
+    router = sys.modules[portal.route_question.__module__]
+    connect_model = router.HTTPConnection
     settings = {
         "DATANEXUS_DATA_ROOT": str(data_root), "DATANEXUS_AUDIT_REQUIRED": "false",
-        "DATANEXUS_METRICS_MODEL": "qwen3:8b",
+        "DATANEXUS_METRICS_MODEL": router.MODEL,
         "DATANEXUS_SESSION_SECRET": secret, "DATANEXUS_ADMIN_USERNAME": username,
         "DATANEXUS_ADMIN_PASSWORD_HASH": auth.hash_password(password), "DATANEXUS_ADMIN_TENANT": tenant,
     }
@@ -132,12 +134,14 @@ def evaluate(candidate, data_root, cases, *, expected_gold=None):
             **settings, "DATANEXUS_OIDC_ISSUER": "",
             "DATANEXUS_SESSION_DB": str(Path(scratch) / "sessions.sqlite3"),
         }),
+        patch.object(router, "HTTPConnection", wraps=connect_model) as model_connections,
         TestClient(portal.app) as client,
     ):
         login = client.post("/auth/login", json={"username": username, "password": password})
         login.raise_for_status()
         headers = {"Authorization": "Bearer " + login.json()["access_token"]}
         for name, question, intent in cases:
+            requests_before = model_connections.call_count
             started = perf_counter()
             response = client.post(ENDPOINT, json={"question": question}, headers=headers)
             body = response.json()
@@ -152,7 +156,8 @@ def evaluate(candidate, data_root, cases, *, expected_gold=None):
                       and all(phrase in body.get("answer", "") for phrase in phrases))
             results.append({"case": name, "pass": ok, "http": response.status_code,
                             "status": body.get("status"), "routing": body.get("routing"),
-                            "value": body.get("value"), "elapsed_ms": round((perf_counter() - started) * 1000)})
+                            "value": body.get("value"), "elapsed_ms": round((perf_counter() - started) * 1000),
+                            "model_requests": model_connections.call_count - requests_before})
 
         question = {"question": CASES[0][1]}
         other = auth.issue_token(username, "admin", "other-workspace", secret.encode())
@@ -164,7 +169,13 @@ def evaluate(candidate, data_root, cases, *, expected_gold=None):
             response = client.post(ENDPOINT, json=payload, headers=request_headers)
             results.append({"case": case, "http": response.status_code,
                             "pass": response.status_code == expected and set(response.json()) == {"detail"}})
-    return {"gold_sha256": provenance["gold_sha256"], "cases": results}
+    return {
+        "gold_sha256": provenance["gold_sha256"],
+        "model": router.MODEL,
+        "routing_policy_sha256": hashlib.sha256(router.POLICY.encode("utf-8")).hexdigest(),
+        "model_requests": model_connections.call_count,
+        "cases": results,
+    }
 
 
 if __name__ == "__main__":
