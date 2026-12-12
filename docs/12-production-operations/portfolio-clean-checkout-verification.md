@@ -668,6 +668,22 @@ and Power BI regression checks. Re-run the
 preview that includes the new checks. Earlier manifests remain readable
 with their original validation scope.
 
+### Portal display of the dollar and mileage checks
+
+On 12 December 2026, Chromium opened an older January preview and the
+regenerated January preview in separate local Portal sessions. Each used
+a disposable copy of the reporting artifacts and showed 2,926,979 trips.
+The older report explained that the daily dollar and mileage checks were
+unavailable. The regenerated report confirmed that those figures
+matched the transform manifest.
+
+The API derives this status from the manifest after validating its
+fingerprint and the daily values. A regression confirms that a flag
+written into an older preview cannot mark it verified. In the real-data
+browser check, altering one dollar total returned HTTP 503 and displayed
+the unavailable state. Restoring the original preview restored the
+confirmation.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external

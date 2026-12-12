@@ -66,7 +66,8 @@ def read_preview(data_root, requested_month=DEFAULT_REPORTING_MONTH):
         counts = {row["date"]: row["trip_count"] for row in daily}
         if len(counts) != len(daily) or counts != manifest["daily_trip_counts"]:
             raise ValueError("Reporting daily trip counts do not match the transform")
-    if "daily_reporting_values" in manifest:
+    daily_reporting_values_verified = "daily_reporting_values" in manifest
+    if daily_reporting_values_verified:
         if any(row.get("within_source_month") is not row["date"].startswith(requested_month + "-") for row in daily):
             raise ValueError("Reporting date scope does not match the source month")
         fields = REPORTING_VALUE_FIELDS
@@ -78,4 +79,8 @@ def read_preview(data_root, requested_month=DEFAULT_REPORTING_MONTH):
             raise ValueError("Preview daily reporting values do not match the transform")
     if sum(x["trip_count"] for x in daily)!=content.get("silver_rows"):
         raise ValueError("Reporting total mismatch")
-    return {**content, "preview_sha256": hashlib.sha256(raw_preview).hexdigest()}
+    return {
+        **content,
+        "preview_sha256": hashlib.sha256(raw_preview).hexdigest(),
+        "daily_reporting_values_verified": daily_reporting_values_verified,
+    }

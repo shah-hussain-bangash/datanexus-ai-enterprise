@@ -78,7 +78,10 @@ class LocalReportingTests(unittest.TestCase):
     api.read_preview(d)
    gold_file.write_bytes(original_gold)
    digest = hashlib.sha256((root / "reporting_preview.json").read_bytes()).hexdigest()
-   self.assertEqual(api.read_preview(d), {**snapshot, "preview_sha256": digest})
+   self.assertEqual(api.read_preview(d), {**snapshot, "preview_sha256": digest, "daily_reporting_values_verified": False})
+   preview = root / "reporting_preview.json"
+   preview.write_text(json.dumps({**snapshot, "daily_reporting_values_verified": True}), encoding="utf-8")
+   self.assertIs(api.read_preview(d)["daily_reporting_values_verified"], False)
    manifest = root / "transform_manifest.json"
    metadata = json.loads(manifest.read_text(encoding="utf-8"))
    alternate = root / "alternate.json"
@@ -113,7 +116,9 @@ class LocalReportingTests(unittest.TestCase):
         }
         manifest.write_text(json.dumps(metadata), encoding="utf-8")
         snapshot = publisher.build_snapshot(root)
-        self.assertEqual(api.read_preview(data_root)["daily"], snapshot["daily"])
+        report = api.read_preview(data_root)
+        self.assertEqual(report["daily"], snapshot["daily"])
+        self.assertIs(report["daily_reporting_values_verified"], True)
         preview = root / "reporting_preview.json"
         for field, value in (("total_amount_sum", 21.0), ("distance_sum", 4.0), ("distance_sum", True)):
             changed = json.loads(json.dumps(snapshot))
@@ -163,7 +168,9 @@ class LocalReportingTests(unittest.TestCase):
         winners = [result for result in results if result is not None]
         self.assertEqual(len(winners), 1)
         digest = hashlib.sha256((root / "reporting_preview.json").read_bytes()).hexdigest()
-        self.assertEqual(api.read_preview(data_root), {**winners[0], "preview_sha256": digest})
+        self.assertEqual(api.read_preview(data_root), {
+            **winners[0], "preview_sha256": digest, "daily_reporting_values_verified": False,
+        })
         self.assertEqual(list(root.glob(".report-preview-*")), [])
 
  def test_process_exit_before_publication_leaves_no_visible_snapshot(self):
@@ -197,7 +204,9 @@ publish(sys.argv[2])
             api.read_preview(data_root)
         published = publisher.build_snapshot(root)
         digest = hashlib.sha256((root / "reporting_preview.json").read_bytes()).hexdigest()
-        self.assertEqual(api.read_preview(data_root), {**published, "preview_sha256": digest})
+        self.assertEqual(api.read_preview(data_root), {
+            **published, "preview_sha256": digest, "daily_reporting_values_verified": False,
+        })
         self.assertEqual(list(root.glob(".report-preview-*")), staged)
 
 

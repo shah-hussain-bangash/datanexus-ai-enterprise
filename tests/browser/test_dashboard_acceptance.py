@@ -233,8 +233,10 @@ class BrowserAcceptanceTests(unittest.TestCase):
         }
         self.page.route("**/api/portal/nyc-tlc/reporting",lambda route:route.fulfill(status=200,content_type="application/json",body=json.dumps(fake)))
         page=self.open("historical")
-        explorer=page.locator(".tlc-explorer")
+        panel=page.get_by_role("article",name="Local NYC TLC Gold reporting")
+        explorer=panel.locator(".tlc-explorer")
         explorer.wait_for(timeout=15000)
+        expect(panel.get_by_text("This preview has no recorded daily dollar or mileage check.", exact=False)).to_be_visible()
         self.assertIn("10",explorer.locator(".tlc-kpis").inner_text())
         self.assertIn("14 mi",explorer.locator(".tlc-kpis").inner_text())
         self.assertEqual(explorer.locator(".tlc-table tbody tr").count(),2)
@@ -250,10 +252,15 @@ class BrowserAcceptanceTests(unittest.TestCase):
         self.assertIn("Outside January",explorer.locator(".tlc-table").inner_text())
         self.assertIn("12",explorer.locator(".tlc-kpis").inner_text())
 
+        fake["daily_reporting_values_verified"] = True
+        page.reload()
+        expect(panel.get_by_text("Daily dollar totals and mileage match the transform manifest.", exact=True)).to_be_visible()
+        expect(explorer).to_be_visible()
+
         del fake["daily"][0]["trip_distance_sum"]
         page.reload()
-        panel=page.get_by_role("article",name="Local NYC TLC Gold reporting")
         panel.get_by_text("The reporting snapshot is incomplete or invalid",exact=False).wait_for(timeout=15000)
+        expect(panel.get_by_text("Daily dollar totals and mileage match the transform manifest.", exact=True)).to_have_count(0)
         self.assertEqual(panel.locator(".tlc-explorer").count(),0)
 
     def test_11_historical_reporting_no_session_shows_unavailable(self):

@@ -31,7 +31,11 @@ with Gold when the file is present. A preview that declares a Gold
 fingerprint requires its Gold file for that export.
 
 Older manifests remain readable by the API with their original integrity
-checks. To add the daily dollar and mileage checks to an older local preview,
+checks. The Portal shows when the daily dollar and mileage checks ran.
+For an older preview, the panel explains that the check is unavailable.
+The API derives this status from the fingerprinted transform manifest,
+and the Portal displays it alongside the historical data.
+To add the daily dollar and mileage checks to an older local preview,
 run the transform and reporting export into a fresh output directory using
 the [clean-checkout procedure](portfolio-clean-checkout-verification.md#reproduce-the-january-journey).
 
