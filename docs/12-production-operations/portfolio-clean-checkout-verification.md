@@ -201,13 +201,50 @@ The automatic date axes used time-of-day ticks on some short daily ranges.
 The detail table displayed the actual observation dates. Power BI Service
 refresh and report access remain separate acceptance work.
 
+## Taxi pipeline interruption and replay
+
+On 12 December 2026, the disposable failure rehearsal tested pipeline code at
+`5d27aeb32fb819b70d898dcc57c8d78df2a23db3` on Windows with the Python and PyArrow lock above.
+The concurrent report regression first reproduced a failure on `ed8e1ce`:
+two writers reached publication and both reported success. Acquisition,
+validation and reporting now publish completed files using a filesystem
+operation that refuses to replace an existing path. The stage and published
+file are on the same local volume. Bronze stages both files and publishes
+its manifest last.
+
+| Failure or replay | Observed result |
+| --- | --- |
+| Concurrent reporting attempts | Exactly one writer published a complete, API-readable preview. The second received `FileExistsError`, and both writers cleaned up their temporary files. |
+| Competing validation report | A report committed between the original existence check and publication kept its original bytes. |
+| Bronze manifest publication failure | The failed attempt removed the Bronze file it had just linked, published no inventory entry and left no temporary files. Retrying acquired the fixture normally. |
+| Abrupt reporting process exit | A subprocess exited just before publication. Its staged JSON remained local and the API reader reported the snapshot missing. A retry published successfully without consuming the abandoned staging file. |
+| Incomplete Silver/Gold run | An injected Gold write error published no output directory. Retrying preserved the source and produced Silver, Gold and the rejection log. A second clean replay reproduced all three fixture files. |
+| Invalid data and stale evidence | A missing Bronze column and unsupported manifest versions were refused. Changing Gold after export invalidated the saved preview. Restoring the original Gold bytes re-enabled the preview. |
+| Duplicate source records | Two identical valid source rows remained at their distinct input positions, and the malformed row was quarantined. This preserves the current inclusion rules. |
+| Real January replay | Validation, transformation and export ran in a separate output folder against the recorded January Bronze fingerprint. Silver and Gold matched the original hashes above, the report contained 2,926,979 January trips, and a second publication left the replayed preview digest intact. |
+
+```powershell
+& $py -B -m unittest discover -s tests -p 'test_nyc_tlc*.py' -v
+& $py -B -m unittest discover -s tests
+```
+
+The focused suite passed 23 tests. The full locked environment passed 310.
+If a process is killed before a completed publication, stop any other
+writer and inspect abandoned staging files. Bronze still has a two-file
+publication window. A hard stop between the raw file and its manifest can
+leave an unlisted raw file. Move an inspected orphan to a separate local
+review directory before attempting acquisition at the same path. This
+rehearsal covers local process and I/O failures. Target storage outage,
+power-loss durability and provider retry limits remain separate evidence.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
 leave the local environment or be used in a pilot. The next local engineering
-deliverable is failure and replay review of the taxi dataset with disposable
-inputs. Each production gate still needs its own approved evidence.
+deliverable is qualifying the assistant's behavior with changed data, stale
+citations and unavailable model routing. Each production gate still needs
+its own approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
