@@ -1,5 +1,6 @@
 """Reconcile the January taxi reporting API with the Unified Power BI export."""
 import argparse
+from hashlib import sha256
 import json
 from math import isclose
 import os
@@ -11,11 +12,35 @@ from unittest.mock import patch
 from scripts.benchmark_portal_reads import TENANT, fixture_client
 
 REPORT = "/api/v1/nyc-tlc/reporting"
+ASSISTANT = "/api/v1/nyc-tlc/metrics-assistant"
+
+
+def verify_assistant(client, report):
+    supported = client.post(ASSISTANT, json={"question": "How many taxi trips were there?"})
+    supported.raise_for_status()
+    answer = supported.json()
+    if (
+        answer.get("status") != "answered"
+        or answer.get("routing") != "exact_question"
+        or answer.get("value") != {"trips": report["in_month_trip_count"]}
+        or len(answer.get("citations", [])) != 1
+        or answer["citations"][0].get("gold_sha256") != report["gold_sha256"]
+        or answer["citations"][0].get("reporting_endpoint") != REPORT
+    ):
+        raise ValueError("Assistant total or citation disagrees with the authenticated report")
+
+    unsupported = client.post(ASSISTANT, json={"question": "How much profit did the taxi operator earn?"})
+    unsupported.raise_for_status()
+    abstention = unsupported.json()
+    if abstention.get("status") != "unsupported" or abstention.get("citations") != [] or "value" in abstention:
+        raise ValueError("Assistant did not abstain on a profit question")
+    return {"trip_total": answer["value"]["trips"], "routing": answer["routing"], "profit_question": "unsupported"}
 
 
 def verify(data_root, powerbi_file):
     with TemporaryDirectory(prefix="datanexus-taxi-api-") as temp:
-        with fixture_client(Path(temp)) as client, patch.dict(os.environ, {"DATANEXUS_DATA_ROOT": str(data_root)}):
+        settings = {"DATANEXUS_DATA_ROOT": str(data_root), "DATANEXUS_METRICS_MODEL": ""}
+        with fixture_client(Path(temp)) as client, patch.dict(os.environ, settings):
             if client.get(REPORT, headers={"Authorization": ""}).status_code != 401:
                 raise ValueError("Anonymous reporting request was not rejected")
             portal = sys.modules["main"]
@@ -28,9 +53,11 @@ def verify(data_root, powerbi_file):
             response = client.get(REPORT)
             response.raise_for_status()
             report = response.json()
+            assistant = verify_assistant(client, report)
     if report["tenant_id"] != TENANT:
         raise ValueError("The report was served from an unexpected tenant scope")
-    pbi = json.loads(powerbi_file.read_text(encoding="utf-8"))
+    powerbi_bytes = powerbi_file.read_bytes()
+    pbi = json.loads(powerbi_bytes)
     taxi = [row for row in pbi["daily"] if row["DatasetID"] == "taxi"]
     jan = {row["date"]: row for row in report["daily"] if row["within_source_month"]}
     dates = {row["Date"] for row in taxi}
@@ -55,6 +82,10 @@ def verify(data_root, powerbi_file):
     return {
         "source_month": report["source_month"],
         "source_sha256": report["source_sha256"],
+        "report_schema_version": report["schema_version"],
+        "gold_sha256": report["gold_sha256"],
+        "silver_sha256": report["silver_sha256"],
+        "powerbi_sha256": sha256(powerbi_bytes).hexdigest(),
         "source_rows": report["validated_source_rows"],
         "silver_rows": report["silver_rows"],
         "quarantined_rows": report["quarantined_rows"],
@@ -66,6 +97,7 @@ def verify(data_root, powerbi_file):
         "quality_denominator": sum(row["Good"] + row["Bad"] for row in taxi),
         "quality_percentage": round(100 * count / sum(row["Good"] + row["Bad"] for row in taxi), 4),
         "authorization_checks": {"anonymous": 401, "viewer": 403, "other_tenant": 403, "operator": 200},
+        "deterministic_assistant": assistant,
     }
 
 

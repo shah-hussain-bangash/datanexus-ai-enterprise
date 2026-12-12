@@ -1,0 +1,4 @@
+# Inputs for the clean-checkout January taxi reproduction.
+-r requirements.txt
+httpx
+pyarrow==26.0.1

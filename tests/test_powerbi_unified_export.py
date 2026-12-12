@@ -1,5 +1,6 @@
 """Regression coverage for publishing the Unified Power BI import."""
-from importlib.util import module_from_spec, spec_from_file_location
+from datetime import datetime
+from importlib.util import find_spec, module_from_spec, spec_from_file_location
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -16,6 +17,34 @@ spec.loader.exec_module(exporter)
 
 
 class UnifiedExportTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("pyarrow"), "Taxi Parquet export requires PyArrow")
+    def test_taxi_only_export_needs_no_other_provider_data(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "data/dev/nyc_tlc"
+            gold = source / "silver_gold_2024_01"
+            gold.mkdir(parents=True)
+            pickup_dates = [datetime(2024, 1, 1), datetime(2024, 1, 1), datetime(2024, 2, 1)]
+            pq.write_table(
+                pa.table({"tpep_pickup_datetime": pickup_dates}),
+                source / "yellow_tripdata_2024-01.parquet",
+            )
+            (gold / "reporting_preview.json").write_text(json.dumps({"daily": [
+                {"date": "2024-01-01", "trip_count": 1, "total_amount_sum": 19.5, "distance_sum": 2.7},
+                {"date": "2024-02-01", "trip_count": 1, "total_amount_sum": 12.0, "distance_sum": 1.2},
+            ]}), encoding="utf-8")
+
+            export = exporter.build(root, taxi_only=True)
+            self.assertEqual([dataset["ID"] for dataset in export["datasets"]], ["taxi"])
+            self.assertEqual(len(export["daily"]), 1)
+            row = export["daily"][0]
+            self.assertEqual((row["Date"], row["Region"]), ("2024-01-01", "New York City"))
+            self.assertEqual((row["Activity"], row["Good"], row["Bad"]), (1, 1, 1))
+            self.assertEqual((row["ValueTotal"], row["Secondary"]), (19.5, 2.7))
+
     def test_standalone_demo_archive_embeds_the_fictional_snapshot(self):
         bundle = ROOT / "dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip"
         self.assert_standalone_archive(bundle)

@@ -7,9 +7,9 @@ Neither mode calls providers or writes to source artifacts.
 import argparse, datetime as dt, json, math, os, sqlite3, tempfile
 from pathlib import Path
 
-def build(repo, *, public_preview=False, synthetic_demo=False):
-    if public_preview and synthetic_demo:
-        raise ValueError('Choose either public preview or the fully synthetic demo')
+def build(repo, *, public_preview=False, synthetic_demo=False, taxi_only=False):
+    if sum((public_preview, synthetic_demo, taxi_only)) > 1:
+        raise ValueError('Choose only one reporting mode')
     root=repo/'data/dev'; rows={}; datasets=[]
     def meta(id,name,labels,formats,context,vm='sum',am='mean',sm='sum',trend='activity',note='Required numeric fields present; not a production quality certification.'):
         datasets.append(dict(ID=id,Dataset=name,Context=context,QualityNote=note,
@@ -89,6 +89,8 @@ def build(repo, *, public_preview=False, synthetic_demo=False):
         if bad<0:raise ValueError('Taxi reconciliation failed')
         amount=x.get('total_amount_sum',0)
         add('taxi',date,'New York City',count,amount,1,amount,count,x.get('distance_sum',0),0,count,bad)
+    if taxi_only:
+        return result()
     meta('mta','MTA Transit | Jan 2024',['Subway ridership','Transfers','Riders per station-hour','Station-hour records'],[n,n,dec,n],'MTA Open NY | Station-hour aggregates | January 2024')
     for x in load('mta_ridership'):
         good=all(isinstance(x.get(k),(float,int)) for k in ('ridership','transfers'))
@@ -147,10 +149,11 @@ def main():
     mode=p.add_mutually_exclusive_group()
     mode.add_argument('--public-preview',action='store_true',help='Use synthetic Dubai property rows. Review the other source terms before distribution.')
     mode.add_argument('--synthetic-demo',action='store_true',help='Use fictional data for all nine dataset selections without reading local source files.')
+    mode.add_argument('--taxi-only',action='store_true',help='Export the local January NYC Taxi report without requiring other providers.')
     a=p.parse_args()
-    if a.synthetic_demo and a.output is None:
-        p.error('--synthetic-demo requires --output in a separate local folder')
-    data=build(a.repo,public_preview=a.public_preview,synthetic_demo=a.synthetic_demo)
+    if (a.synthetic_demo or a.taxi_only) and a.output is None:
+        p.error('--synthetic-demo and --taxi-only require --output in a separate local folder')
+    data=build(a.repo,public_preview=a.public_preview,synthetic_demo=a.synthetic_demo,taxi_only=a.taxi_only)
     write_export(data,a.output or Path(__file__).parent/'DataNexus_Unified_Data.json')
     for d in data['datasets']:
         r=[x for x in data['daily'] if x['DatasetID']==d['ID']]
