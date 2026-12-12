@@ -408,14 +408,57 @@ The real-data Chromium smoke also passed with the shared launcher, including
 keyboard sign-in, the reporting view, narrow layouts and the deterministic
 assistant citation.
 
+### Windows loopback latency follow-up
+
+On 12 December 2026, two comparisons used the same Portal build, API
+revision and January Gold on the same host. Each comparison used one
+disposable session and four workers and sent 24 requests per endpoint
+on each path. It exercised FastAPI directly and then the same Next.js
+process via `localhost` and `127.0.0.1`.
+
+| Client path | Slowest response across the two comparisons |
+| --- | ---: |
+| Direct to FastAPI | 156.04 ms |
+| Through Next.js via `localhost` | 2,294.33 ms |
+| Through Next.js via `127.0.0.1` | 257.10 ms |
+
+The existing API request histograms recorded no responses above 500 ms in
+these comparisons. Two fresh connections per hostname to the same IPv4
+listener measured HTTPX's `connection.connect_tcp` span. It took
+2,054.20–2,081.21 ms with `localhost` and 1.49–30.09 ms with `127.0.0.1`.
+All four probes returned the expected HTTP 401 from the anonymous report
+route. The delay occurred during the client's hostname-based connection
+setup, before the application processed the request.
+
+The [local launcher](../../scripts/smoke_nyc_tlc_portal.py) now uses
+`127.0.0.1` for readiness, sign-in and requests, matching the existing
+listener. At `a2472d3bc71a99373154a844748af9e8abdc0e8d`, three consecutive runs of the
+rehearsal command above used the same verified snapshot and returned the
+expected data on **288 of 288** authenticated workload requests. The
+ranges below compare each run's p95, with 16 observations per route and
+worker group in each run.
+
+| Concurrent workers | Requests/s | Report p95 range | Assistant p95 range |
+| ---: | ---: | ---: | ---: |
+| 1 | 14.68–20.23 | 56.05–108.38 ms | 66.94–155.15 ms |
+| 2 | 9.81–22.83 | 162.95–407.17 ms | 163.05–405.26 ms |
+| 4 | 20.77–37.47 | 139.54–244.51 ms | 137.27–248.57 ms |
+
+Both endpoints again returned HTTP 503 during each simulated fault and
+reconciled after recovery. The local restore took 193.5–585.7 ms and the
+API restart took 1,394.3–1,981.0 ms after the faults were observed. Existing
+sessions and revocations survived all three restarts. Chromium also passed
+the real-data smoke using the same launcher. These results describe the
+local test setup. The Portal and API request handling were unchanged.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
-leave the local environment or be used in a pilot. The next local engineering
-step is to isolate the cause of the slower concurrent reporting responses
-before setting pilot latency targets. Each production gate still needs its
-own approved evidence.
+leave the local environment or be used in a pilot. A representative
+workload, resource ceilings and a latency budget remain to be measured in
+an approved target environment. Each production gate still needs its own
+approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
