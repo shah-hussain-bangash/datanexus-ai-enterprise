@@ -2,9 +2,11 @@
 import importlib.util
 import hashlib
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("tlc_validate",ROOT/"scripts/validate_nyc_tlc.py")
@@ -65,3 +67,31 @@ class TLCHistoricalValidationTests(unittest.TestCase):
    self.assertEqual(json.loads((root/"reports"/(source.name+".validation.json")).read_text())["row_count"],2)
    with self.assertRaises(FileExistsError):
     module.validate_file(source,root/"reports",batch_size=128)
+
+   concurrent = root / "concurrent"
+   existing = concurrent / (source.name + ".validation.json")
+   fsync = os.fsync
+   winner = b'{"writer":"other"}\n'
+
+   def flush_after_other_writer(descriptor):
+    fsync(descriptor)
+    existing.write_bytes(winner)
+
+   with patch.object(module.os, "fsync", side_effect=flush_after_other_writer):
+    with self.assertRaises(FileExistsError):
+     module.validate_file(source, concurrent, batch_size=128)
+   self.assertEqual(existing.read_bytes(), winner)
+   self.assertEqual(list(concurrent.glob(".partial-validation-*")), [])
+
+   changed_source = root / "schema-change" / source.name
+   changed_source.parent.mkdir()
+   pq.write_table(pa.table(values).drop(["PULocationID"]), changed_source)
+   changed_bytes = changed_source.read_bytes()
+   changed_manifest = {**manifest, "bytes": len(changed_bytes),
+                       "sha256": hashlib.sha256(changed_bytes).hexdigest()}
+   changed_source.with_name(changed_source.name + ".manifest.json").write_text(
+       json.dumps(changed_manifest), encoding="utf-8",
+   )
+   with self.assertRaisesRegex(ValueError, "Missing required taxi-trip columns: PULocationID"):
+    module.validate_file(changed_source, root / "schema-change-output", batch_size=128)
+   self.assertFalse((root / "schema-change-output").exists())

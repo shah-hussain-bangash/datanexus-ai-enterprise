@@ -84,15 +84,19 @@ def download_month(year,month,root,opener=urllib.request.urlopen):
             "license_review":"pending",
             "approved_snapshot":None,
         }
-        os.replace(tmp,target)
-        # Write manifest last, so the API doesn't report partial data.
+        # Stage both files before publishing either. The manifest remains the commit marker.
         fd2,meta_tmp=tempfile.mkstemp(prefix=".partial-manifest-",dir=target_dir)
         try:
             with os.fdopen(fd2,"w",encoding="utf-8") as stream:
                 json.dump(metadata,stream,sort_keys=True,indent=2)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(meta_tmp,manifest)
+            os.link(tmp,target)
+            try:
+                os.link(meta_tmp,manifest)
+            except OSError:
+                target.unlink()
+                raise
         finally:
             if os.path.exists(meta_tmp):os.unlink(meta_tmp)
         return metadata

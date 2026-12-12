@@ -162,7 +162,7 @@ def validate_file(file_path, report_dir, batch_size=16384):
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, target)
+        os.link(tmp, target)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

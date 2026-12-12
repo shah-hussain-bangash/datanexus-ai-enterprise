@@ -24,6 +24,8 @@ def verify_validation(source, report_path):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     if not isinstance(report, dict):
         raise ValueError("Phase 2.1 validation report malformed")
+    if report.get("schema_version", 1) != 1:
+        raise ValueError("Unsupported validation report schema version")
     manifest = _load_manifest(source.with_name(source.name + ".manifest.json"))
     checksum = _validate_identity(source, manifest)
     expected = {
@@ -183,10 +185,12 @@ def transform(source_file, validation_file, output_dir, batch_size=16384):
         staging.rename(output)
         return summary
     finally:
-        if writer is not None:
-            writer.close()
-        if staging.exists():
-            shutil.rmtree(staging)
+        try:
+            if writer is not None:
+                writer.close()
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
 
 
 def main():

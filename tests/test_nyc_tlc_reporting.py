@@ -1,13 +1,16 @@
 """Local historical reporting source contracts."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -18,6 +21,24 @@ def load(file,name):
  obj=importlib.util.module_from_spec(spec);spec.loader.exec_module(obj);return obj
 publisher=load("scripts/export_nyc_tlc_reporting.py","tlc_report_export")
 api=load("apps/api/tlc_reporting.py","tlc_reporting")
+
+
+def write_transform_fixture(root, pa, pq):
+    root.mkdir(parents=True)
+    pq.write_table(pa.table({
+        "pickup_date": [datetime(2024, 1, 2).date(), datetime(2024, 2, 1).date()],
+        "trip_count": [2, 1],
+        "trip_distance_sum": [3.0, 1.0],
+        "total_amount_sum": [20.0, 8.0],
+    }), root / "gold_daily_trips.parquet")
+    pq.write_table(pa.table({"source_row_index": [0, 1, 2]}), root / "silver_trips.parquet")
+    (root / "rejected_row_reasons.jsonl").write_text("", encoding="utf-8")
+    (root / "transform_manifest.json").write_text(json.dumps({
+        "stage": "local_unapproved_silver_gold", "source": "nyc_tlc_yellow_taxi",
+        "period": "2024-01", "validated_source_rows": 3, "silver_rows": 3,
+        "quarantined_rows": 0, "gold_days": 2, "source_sha256": "a" * 64,
+    }), encoding="utf-8")
+
 
 class LocalReportingTests(unittest.TestCase):
  def test_missing_data_is_never_fabricated(self):
@@ -44,21 +65,93 @@ class LocalReportingTests(unittest.TestCase):
    self.skipTest("Optional PyArrow not installed")
   with tempfile.TemporaryDirectory() as d:
    root=Path(d)/"nyc_tlc"/"silver_gold_2024_01"
-   root.mkdir(parents=True)
-   silver=root/"silver_trips.parquet";gold=root/"gold_daily_trips.parquet"
-   pq.write_table(pa.table({"pickup_date":[datetime(2024,1,2).date(),datetime(2024,2,1).date()],
-                             "trip_count":[2,1],"trip_distance_sum":[3.0,1.0],"total_amount_sum":[20.0,8.0]}),gold)
-   pq.write_table(pa.table({"source_row_index":[0,1,2]}),silver)
-   (root/"rejected_row_reasons.jsonl").write_text("","utf-8")
-   (root/"transform_manifest.json").write_text(json.dumps({"stage":"local_unapproved_silver_gold","source":"nyc_tlc_yellow_taxi","period":"2024-01","validated_source_rows":3,"silver_rows":3,"quarantined_rows":0,"gold_days":2,"source_sha256":"a"*64}))
+   write_transform_fixture(root, pa, pq)
    snapshot=publisher.build_snapshot(root)
    self.assertEqual(snapshot["outside_month_trip_count"],1)
    self.assertEqual(snapshot["in_month_trip_count"],2)
    self.assertEqual(api.read_preview(Path(d))["silver_rows"],3)
    with self.assertRaises(FileExistsError):publisher.build_snapshot(root)
-   (root/"transform_manifest.json").write_text('{"stage":"tampered"}')
+   gold_file = root / "gold_daily_trips.parquet"
+   original_gold = gold_file.read_bytes()
+   gold_file.write_bytes(original_gold + b"changed fixture")
+   with self.assertRaisesRegex(ValueError, "modified after export"):
+    api.read_preview(d)
+   gold_file.write_bytes(original_gold)
+   self.assertEqual(api.read_preview(d), snapshot)
+   manifest = root / "transform_manifest.json"
+   metadata = json.loads(manifest.read_text(encoding="utf-8"))
+   manifest.write_text(json.dumps({**metadata, "schema_version": 2}), encoding="utf-8")
+   alternate = root / "alternate.json"
+   with self.assertRaisesRegex(ValueError, "Unsupported local transform schema version"):
+    publisher.build_snapshot(root, alternate)
+   self.assertFalse(alternate.exists())
+   manifest.write_text('{"stage":"tampered"}')
    with self.assertRaisesRegex(ValueError,"Unapproved reporting source state"):
     api.read_preview(d)
+
+ def test_concurrent_publication_keeps_one_complete_snapshot(self):
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError:
+        self.skipTest("Optional PyArrow not installed")
+    with tempfile.TemporaryDirectory() as directory:
+        data_root = Path(directory)
+        root = data_root / "nyc_tlc/silver_gold_2024_01"
+        write_transform_fixture(root, pa, pq)
+        fsync = os.fsync
+        ready = Barrier(2, timeout=10)
+
+        def flush_before_publish(descriptor):
+            fsync(descriptor)
+            ready.wait()
+
+        def publish():
+            try:
+                return publisher.build_snapshot(root)
+            except FileExistsError:
+                return None
+
+        with patch.object(publisher.os, "fsync", side_effect=flush_before_publish):
+            with ThreadPoolExecutor(max_workers=2) as workers:
+                results = list(workers.map(lambda _: publish(), range(2)))
+        winners = [result for result in results if result is not None]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(api.read_preview(data_root), winners[0])
+        self.assertEqual(list(root.glob(".report-preview-*")), [])
+
+ def test_process_exit_before_publication_leaves_no_visible_snapshot(self):
+    try:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+    except ImportError:
+        self.skipTest("Optional PyArrow not installed")
+    with tempfile.TemporaryDirectory() as directory:
+        data_root = Path(directory)
+        root = data_root / "nyc_tlc/silver_gold_2024_01"
+        write_transform_fixture(root, pa, pq)
+        child = """
+import os
+import runpy
+import sys
+
+publish = runpy.run_path(sys.argv[1])["build_snapshot"]
+os.link = lambda *args: os._exit(73)
+publish(sys.argv[2])
+"""
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", child, str(ROOT / "scripts/export_nyc_tlc_reporting.py"), str(root)],
+            capture_output=True, timeout=20,
+        )
+        self.assertEqual(result.returncode, 73, result.stderr.decode(errors="replace"))
+        staged = list(root.glob(".report-preview-*"))
+        self.assertEqual(len(staged), 1)
+        self.assertEqual(json.loads(staged[0].read_text(encoding="utf-8"))["silver_rows"], 3)
+        with self.assertRaises(FileNotFoundError):
+            api.read_preview(data_root)
+        published = publisher.build_snapshot(root)
+        self.assertEqual(api.read_preview(data_root), published)
+        self.assertEqual(list(root.glob(".report-preview-*")), staged)
 
 
 class ReportingRouteTests(unittest.TestCase):

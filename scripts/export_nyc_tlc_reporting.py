@@ -36,6 +36,8 @@ def build_snapshot(root, target=None):
     meta=json.loads(meta_path.read_text(encoding="utf-8"))
     if meta.get("stage")!="local_unapproved_silver_gold" or meta.get("source")!="nyc_tlc_yellow_taxi":
         raise ValueError("Not a supported local transform")
+    if meta.get("schema_version",1)!=1:
+        raise ValueError("Unsupported local transform schema version")
     month=meta.get("period")
     if not isinstance(month,str) or len(month)!=7 or month[4]!="-":
         raise ValueError("Invalid reporting month")
@@ -99,7 +101,8 @@ def build_snapshot(root, target=None):
             json.dump(result,stream,indent=2,sort_keys=True)
             stream.write("\n")
             stream.flush();os.fsync(stream.fileno())
-        os.replace(tmp,target)
+        # Publish the complete file atomically without clobbering a concurrent winner.
+        os.link(tmp,target)
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
     return result

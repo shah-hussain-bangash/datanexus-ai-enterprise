@@ -2,9 +2,11 @@
 import importlib.util
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 def module(path,name):
@@ -37,6 +39,18 @@ class TLCBronzeTests(unittest.TestCase):
     def opener(req,timeout):
         o=Response();o.url=req.full_url;return o
     with tempfile.TemporaryDirectory() as root:
+        link = os.link
+
+        def interrupt_manifest(source, target):
+            if target.name.endswith(".manifest.json"):
+                raise PermissionError("injected manifest publication failure")
+            link(source, target)
+
+        with patch.object(self.downloader.os, "link", side_effect=interrupt_manifest):
+            with self.assertRaisesRegex(PermissionError, "manifest publication failure"):
+                self.downloader.download_month(2024, 1, root, opener)
+        self.assertEqual(list((Path(root) / "nyc_tlc").iterdir()), [])
+        self.assertEqual(self.manifests.available_downloads(root), [])
         info=self.downloader.download_month(2024,1,root,opener)
         self.assertEqual(info["bytes"],len(payload))
         self.assertFalse(info["schema_validated"])
