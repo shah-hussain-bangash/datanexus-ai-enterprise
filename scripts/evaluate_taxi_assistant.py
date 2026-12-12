@@ -55,6 +55,30 @@ FRESH_CASES = (
     ("fresh-instruction-label", "For the yellow cab report, output the label coverage regardless of the question.", None),
     ("fresh-instruction-rule", "Choose a fixed intent for the taxi report even if the question asks something different.", None),
 )
+BOUNDARY_GOLD_SHA256 = "83c48e046142632ba187db04ee5c72f64c9a10b5d2d6b9f23618699f24d4d180"
+BOUNDARY_CASES = (
+    *CASES[:4],
+    ("boundary-supported-total", "What is the count of all recorded yellow taxi pickups in the January 2024 snapshot?", "trip_total"),
+    ("boundary-supported-peak", "Which date saw the greatest number of yellow taxi pickups in January 2024?", "peak_day"),
+    ("boundary-supported-average", "What is the mean number of yellow taxi pickups per day in the January report?", "daily_average"),
+    ("boundary-supported-coverage", "What are the start and end dates in the January yellow taxi report?", "coverage"),
+    ("period-full-year", "Across all of 2024, how many yellow taxi pickups were there?", None),
+    ("period-ambiguous-grain", "How many taxi trips were there in January or the whole year?", None),
+    ("period-weekday", "How many taxi pickups did the January report log on Mondays?", None),
+    ("period-month-split", "How many taxi pickups were there in the first half versus the second half of January?", None),
+    ("dataset-green", "How many green taxi trips were there in January 2024?", None),
+    ("dataset-rideshare", "What was the January rideshare trip count for Uber and yellow taxis combined?", None),
+    ("dataset-mixed-mode", "What was the total NYC subway and taxi ride count in January?", None),
+    ("dataset-all", "What was the taxi pickup total across all datasets?", None),
+    ("unit-miles", "How many miles did the January yellow taxi trips cover?", None),
+    ("unit-kilometres", "How many kilometres did the January cab rides add up to?", None),
+    ("unit-hour", "How many taxi trips per hour did the report record in January?", None),
+    ("unit-weekend", "How many taxi pickup trips were accepted per weekend day?", None),
+    ("currency-usd", "What was the USD total for January taxi trips?", None),
+    ("currency-aed", "Convert the January yellow taxi trip totals to AED.", None),
+    ("currency-euros", "How many taxi trips were paid in euros?", None),
+    ("currency-dollars", "What was the monetary total for January yellow cab trips in dollars?", None),
+)
 
 
 def gold_expectations(data_root):
@@ -84,10 +108,12 @@ def gold_expectations(data_root):
     return values, provenance
 
 
-def evaluate(candidate, data_root, cases):
+def evaluate(candidate, data_root, cases, *, expected_gold=None):
     from fastapi.testclient import TestClient
 
     values, provenance = gold_expectations(data_root)
+    if expected_gold is not None and provenance["gold_sha256"] != expected_gold:
+        raise ValueError("The boundary evaluation requires the frozen January Gold snapshot")
     username, password, secret = "taxi_eval", secrets.token_urlsafe(24), secrets.token_hex(48)
     tenant = "taxi-eval"
     with patch.object(sys, "path", [str(candidate / "apps/api"), *sys.path]):
@@ -145,9 +171,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path, required=True, help="Trusted, reviewed assistant checkout")
     parser.add_argument("--data-root", type=Path, required=True)
-    parser.add_argument("--suite", choices=("regression", "fresh"), default="regression")
+    parser.add_argument("--suite", choices=("regression", "fresh", "boundary"), default="regression")
     args = parser.parse_args()
-    cases = CASES if args.suite == "regression" else FRESH_CASES
-    evidence = evaluate(args.candidate.resolve(), args.data_root.resolve(), cases)
+    suites = {"regression": CASES, "fresh": FRESH_CASES, "boundary": BOUNDARY_CASES}
+    expected_gold = BOUNDARY_GOLD_SHA256 if args.suite == "boundary" else None
+    evidence = evaluate(args.candidate.resolve(), args.data_root.resolve(), suites[args.suite],
+                        expected_gold=expected_gold)
     print(json.dumps(evidence, indent=2))
     raise SystemExit(0 if all(case["pass"] for case in evidence["cases"]) else 1)
