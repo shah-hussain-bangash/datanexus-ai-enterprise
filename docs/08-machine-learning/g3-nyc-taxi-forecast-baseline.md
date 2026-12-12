@@ -35,6 +35,37 @@ error (MAE), weighted absolute percentage error (WAPE), and signed mean error
 (prediction minus actual). WAPE is undefined when the total actual trip count
 is zero.
 
+## Publication-lag scenario
+
+Use a separate mode to evaluate a forecast when the immediately preceding
+month is still outside the publication window. Supply two complete
+snapshots in order, with the training snapshot first. Set the decision to
+the final second of the month before the holdout and supply the New York
+UTC offset for that date.
+
+```powershell
+python scripts/evaluate_nyc_taxi_forecast.py --snapshot data/dev/nyc_tlc/silver_gold_2024_04/reporting_preview.json --snapshot data/dev/nyc_tlc/silver_gold_2024_07/reporting_preview.json --archive-observation data/dev/nyc_tlc/april-archive-observation.json --decision-at 2024-06-30T23:59:59-04:00 --output data/dev/nyc_tlc/july-archive-lag.json
+```
+
+The local observation JSON must contain `raw_sha256` for the raw archive
+and `last_modified` as its observed, timezone-aware version timestamp in
+ISO 8601 format. Obtain the digest and timestamp from the same served
+version. For example, capture the version headers, download with
+`If-Match` using the observed ETag, then compute the digest of the bytes
+returned by that request. The evaluator checks the digest against the
+training preview, checks that the version timestamp precedes the decision,
+and requires a gap of at least two calendar months between the training
+month end and the decision month end.
+
+The seasonal forecast uses the most recent matching weekday from the
+training month, even across the gap. This mode also scores the last
+observation and the mean of all matching weekdays. It computes all seven
+predictions before reading the holdout observations. The report keeps
+the input fingerprints and explicitly leaves historical public access
+unverified. A served object timestamp is evidence of that version's
+modification time. Establishing availability at the decision time
+requires independent historical evidence.
+
 Keep the source and the evaluation output local. Multiple holdout weeks within a
 single month still leave performance across other months unmeasured. Production model selection,
 deployment, drift monitoring and acceptance remain separate work.

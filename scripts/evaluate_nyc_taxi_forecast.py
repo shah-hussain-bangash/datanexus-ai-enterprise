@@ -2,11 +2,13 @@
 
 import argparse
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
+from statistics import mean
 from tempfile import NamedTemporaryFile
 
 
@@ -16,17 +18,23 @@ MODEL_NAMES = ("seasonal_naive_7_day", "last_observation")
 MAX_SNAPSHOT_BYTES = 128 * 1024
 
 
-def load_daily(snapshot_path):
-    with snapshot_path.open("rb") as stream:
+def bounded_json(path):
+    with path.open("rb") as stream:
         raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
     if len(raw) > MAX_SNAPSHOT_BYTES:
-        raise ValueError("Reporting snapshot exceeds the bounded input size")
-    snapshot = json.loads(raw)
+        raise ValueError("JSON file exceeds the bounded input size")
+    return raw, json.loads(raw)
+
+
+def load_daily(snapshot_path, *, expected_source_sha256=None):
+    raw, snapshot = bounded_json(snapshot_path)
     if not isinstance(snapshot, dict) or (
         snapshot.get("source") != "nyc_tlc_yellow_taxi"
         or snapshot.get("stage") != "local_historical_reporting_preview"
     ):
         raise ValueError("Expected an existing local NYC TLC Yellow Taxi reporting snapshot")
+    if expected_source_sha256 is not None and snapshot.get("source_sha256") != expected_source_sha256:
+        raise ValueError("Archive observation does not match the training source SHA-256")
     month = snapshot.get("source_month")
     if not isinstance(month, str) or len(month) != 7:
         raise ValueError("Invalid source month")
@@ -169,18 +177,97 @@ def evaluate_next_month(training_snapshot, holdout_snapshot):
     }
 
 
+def evaluate_archive_lag(training_snapshot, holdout_snapshot, archive_observation, decision_at):
+    _, observation = bounded_json(archive_observation)
+    if (not isinstance(observation, dict) or not isinstance(observation.get("last_modified"), str)
+            or not isinstance(observation.get("raw_sha256"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", observation["raw_sha256"])):
+        raise ValueError("Expected an archive observation with last_modified and raw_sha256")
+    modified = datetime.fromisoformat(observation["last_modified"])
+    cutoff = datetime.fromisoformat(decision_at)
+    if (cutoff.utcoffset() not in (timedelta(hours=-4), timedelta(hours=-5))
+            or cutoff.time() != time(23, 59, 59)
+            or cutoff.day != monthrange(cutoff.year, cutoff.month)[1] or cutoff.date() == date.max):
+        raise ValueError("Decision time must be the last second of a month with a New York UTC offset")
+    first_forecast_day = cutoff.date() + timedelta(days=1)
+    if modified.utcoffset() is None or modified >= cutoff:
+        raise ValueError("Archive last modification must be timezone-aware and precede the decision")
+
+    train, training_hash, training_month = load_daily(
+        training_snapshot, expected_source_sha256=observation["raw_sha256"],
+    )
+    month_gap = (cutoff.year - train[-1][0].year) * 12 + cutoff.month - train[-1][0].month
+    if month_gap < 2:
+        raise ValueError("Training month must end at least two calendar months before the decision month ends")
+
+    latest = {day.weekday(): count for day, count in train[-HORIZON:]}
+    weekday_means = {weekday: mean(count for day, count in train if day.weekday() == weekday)
+                     for weekday in latest}
+    predictions = []
+    for horizon in range(HORIZON):
+        day = first_forecast_day + timedelta(days=horizon)
+        weekday = day.weekday()
+        predictions.append({
+            "date": day.isoformat(), "seasonal_naive_7_day": latest[weekday],
+            "last_observation": train[-1][1], "weekday_mean": weekday_means[weekday],
+        })
+
+    holdout, holdout_hash, holdout_month = load_daily(holdout_snapshot)
+    if holdout[0][0] != first_forecast_day:
+        raise ValueError("Holdout must start on the day after the decision")
+    rows = [{**prediction, "actual": count}
+            for prediction, (_, count) in zip(predictions, holdout[:HORIZON], strict=True)]
+    models = score_rows(rows)
+    models["weekday_mean"] = metrics(
+        [row["actual"] for row in rows], [row["weekday_mean"] for row in rows],
+    )
+    return {
+        "status": "local_historical_baseline",
+        "evaluation": "archive_lag_scenario",
+        "source": "nyc_tlc_yellow_taxi",
+        "target": "accepted daily pickup trips within the source month",
+        "decision_at": cutoff.isoformat(),
+        "archive_last_modified": modified.isoformat(),
+        "archive_source_sha256": observation["raw_sha256"],
+        "training_source_month": training_month,
+        "training_snapshot_sha256": training_hash,
+        "holdout_source_month": holdout_month,
+        "holdout_snapshot_sha256": holdout_hash,
+        "holdout_rows": rows,
+        "models": models,
+        "historical_public_access_verified": False,
+        "live_forecast": False,
+        "production_approved": False,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path, action="append", required=True,
                         help="Local reporting snapshot. Repeat for distinct source months.")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--holdout-weeks", type=int, choices=HOLDOUT_WEEK_COUNTS, default=1)
-    parser.add_argument("--next-month-holdout", action="store_true",
-                        help="Train on the first snapshot and score the first week of the next month.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--next-month-holdout", action="store_true",
+                       help="Train on the first snapshot and score the first week of the next month.")
+    modes.add_argument("--archive-observation", type=Path,
+                       help="Score a publication-lag scenario using local archive version metadata.")
+    parser.add_argument("--decision-at", help="Archive-lag decision timestamp with New York UTC offset.")
     args = parser.parse_args()
-    if args.output.resolve() in {path.resolve() for path in args.snapshot}:
-        parser.error("The output must be separate from the source snapshot")
-    if args.next_month_holdout:
+    inputs = args.snapshot + ([args.archive_observation] if args.archive_observation else [])
+    if args.output.resolve() in {path.resolve() for path in inputs}:
+        parser.error("The output must be separate from the input files")
+    if args.archive_observation:
+        if not args.decision_at or len(args.snapshot) != 2 or args.holdout_weeks != 1:
+            parser.error("Archive-lag evaluation requires a decision time, two snapshots and a one-week holdout")
+        try:
+            result = evaluate_archive_lag(*args.snapshot, args.archive_observation, args.decision_at)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        summary_fields = ("decision_at", "training_source_month", "holdout_source_month", "models")
+    elif args.decision_at:
+        parser.error("--decision-at requires --archive-observation")
+    elif args.next_month_holdout:
         if len(args.snapshot) != 2 or args.holdout_weeks != 1:
             parser.error("Next-month evaluation requires two snapshots and a one-week holdout")
         result = evaluate_next_month(*args.snapshot)

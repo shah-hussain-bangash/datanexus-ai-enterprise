@@ -6,7 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.evaluate_nyc_taxi_forecast import evaluate, evaluate_months, evaluate_next_month, load_daily
+from scripts.evaluate_nyc_taxi_forecast import (
+    evaluate, evaluate_archive_lag, evaluate_months, evaluate_next_month, load_daily,
+)
 
 
 def month_snapshot(month=1):
@@ -147,6 +149,61 @@ class TaxiForecastTests(unittest.TestCase):
         self.put(month_snapshot(1))
         with self.assertRaisesRegex(ValueError, "immediately follow"):
             evaluate_next_month(self.path, march)
+
+    def test_archive_lag_aligns_weekdays_across_the_gap_without_holdout_leakage(self):
+        source_hash = "a" * 64
+        self.put({**month_snapshot(), "source_sha256": source_hash})
+        obs = self.path.with_name("archive.json")
+        obs.write_text(json.dumps({
+            "raw_sha256": source_hash, "last_modified": "2024-03-25T12:00:00+00:00",
+        }), encoding="utf-8")
+        april = self.path.with_name("april.json")
+        labels = month_snapshot(4)
+        april.write_text(json.dumps(labels), encoding="utf-8")
+        cutoff = "2024-03-31T23:59:59-04:00"
+        original = evaluate_archive_lag(self.path, april, obs, cutoff)
+        self.assertEqual(original["holdout_source_month"], "2024-04")
+        self.assertFalse(original["historical_public_access_verified"])
+        self.assertFalse(original["live_forecast"])
+        rows = original["holdout_rows"]
+        self.assertEqual([row["date"] for row in rows], [f"2024-04-0{day}" for day in range(1, 8)])
+        self.assertEqual([row["seasonal_naive_7_day"] for row in rows], [29, 30, 31, 25, 26, 27, 28])
+        self.assertEqual([row["last_observation"] for row in rows], [31] * 7)
+        self.assertEqual([row["weekday_mean"] for row in rows], [15, 16, 17, 14.5, 15.5, 16.5, 17.5])
+
+        for label in labels["daily"]:
+            if label["date"] == "2024-04-01":
+                label["trip_count"] += 1000
+        labels["in_month_trip_count"] += 1000
+        april.write_text(json.dumps(labels), encoding="utf-8")
+        revised = evaluate_archive_lag(self.path, april, obs, cutoff)
+        self.assertNotEqual(revised["holdout_snapshot_sha256"], original["holdout_snapshot_sha256"])
+        self.assertEqual([{k: v for k, v in row.items() if k != "actual"} for row in revised["holdout_rows"]],
+                         [{k: v for k, v in row.items() if k != "actual"} for row in rows])
+
+    def test_archive_lag_rejects_bad_provenance_and_month_cutoffs(self):
+        source_hash = "a" * 64
+        self.put({**month_snapshot(), "source_sha256": source_hash})
+        holdout = self.path.with_name("holdout.json")
+        obs = self.path.with_name("archive.json")
+        evidence = {"raw_sha256": source_hash, "last_modified": "2024-03-25T12:00:00+00:00"}
+        cutoff = "2024-03-31T23:59:59-04:00"
+        for observation, decision, month, error in (
+            ({**evidence, "raw_sha256": int("1" * 64)}, cutoff, 4, "Expected an archive observation"),
+            ({**evidence, "raw_sha256": "b" * 64}, cutoff, 4, "does not match"),
+            ({**evidence, "last_modified": "2024-03-25T12:00:00"}, cutoff, 4, "timezone-aware"),
+            ({**evidence, "last_modified": "2024-04-01T03:59:59+00:00"}, cutoff, 4, "precede the decision"),
+            (evidence, "2024-03-30T23:59:59-04:00", 4, "last second of a month"),
+            (evidence, cutoff, 5, "day after the decision"),
+        ):
+            with self.subTest(error=error):
+                obs.write_text(json.dumps(observation), encoding="utf-8")
+                holdout.write_text(json.dumps(month_snapshot(month)), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, error):
+                    evaluate_archive_lag(self.path, holdout, obs, decision)
+        self.put({**month_snapshot(2), "source_sha256": source_hash})
+        with self.assertRaisesRegex(ValueError, "two calendar months"):
+            evaluate_archive_lag(self.path, holdout, obs, cutoff)
 
 
 if __name__ == "__main__":
