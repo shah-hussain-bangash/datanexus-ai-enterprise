@@ -358,14 +358,64 @@ The real-data smoke passed. The browser suite also passed all 13 tests
 against the production build, including the new keyboard and reflow
 regression with synthetic reporting data. All 312 locked Python tests passed.
 
+## Historical reporting workload and recovery
+
+On 12 December 2026, the [rehearsal script](../../scripts/rehearse_nyc_tlc_portal.py)
+at `95e43fe1430daf6a46e8fa684d59e9ce6187d5e0` exercised a production-built Next.js
+Portal and FastAPI over loopback on a Windows 11 host with 24 logical CPUs.
+The application code was unchanged from `d802f79`. A disposable account
+and a copy of the January 2024 snapshot were used. The report returned the
+expected daily rows and Gold fingerprint, and the deterministic assistant
+returned the cited total of **2,926,979 trips** with the model disabled.
+Anonymous reporting returned HTTP 401.
+
+Each worker group sent 16 report requests and 16 assistant requests after
+warm-up. All **96 of 96** authenticated requests passed the data checks.
+Throughput combines both endpoints. Latency is in milliseconds.
+
+| Concurrent workers | Requests/s | Report p50 / p95 | Assistant p50 / p95 |
+| ---: | ---: | ---: | ---: |
+| 1 | 14.82 | 63.568 / 113.237 | 63.934 / 95.877 |
+| 2 | 15.20 | 57.651 / 121.952 | 62.128 / 2,103.774 |
+| 4 | 15.12 | 91.219 / 2,100.092 | 84.993 / 2,112.346 |
+
+The concurrent runs exposed roughly two-second tail latency, with similar
+throughput across worker groups. At 16 observations per endpoint, the
+nearest-rank p95 is the slowest observation in each group. This run measures
+one host and a warmed, deterministic reporting path. Production latency and
+capacity remain unmeasured.
+
+| Rehearsal fault | During fault | Time from recovery action to reconciled responses |
+| --- | --- | ---: |
+| Active snapshot removed from the disposable data root | Both endpoints returned HTTP 503 | 180.8 ms |
+| FastAPI stopped while Next.js stayed running | Both endpoints returned HTTP 503 | 1,921.8 ms |
+
+The restore copied and verified SHA-256 for all four backup files, including
+Gold `83c48e046142632ba187db04ee5c72f64c9a10b5d2d6b9f23618699f24d4d180`.
+Both endpoints returned the original data after each recovery. The signed-in
+session remained usable after the restart, and the separately revoked session
+still received HTTP 401. The timings start after the fault was observed and
+exclude detection time. The run used a local backup, so production recovery
+time and recovery point objectives remain unverified.
+
+```powershell
+npm --prefix apps/web run build
+& $py -B -m scripts.rehearse_nyc_tlc_portal --data-root data/dev --requests-per-route 16
+& $browser -B scripts/smoke_nyc_tlc_portal.py --api-python $py --data-root data/dev
+```
+
+The real-data Chromium smoke also passed with the shared launcher, including
+keyboard sign-in, the reporting view, narrow layouts and the deterministic
+assistant citation.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external
 acceptance is **provider rights and retention**. It determines which data can
 leave the local environment or be used in a pilot. The next local engineering
-deliverable is a bounded workload and recovery measurement for the authenticated
-historical reporting journey. Each production gate still needs its own
-approved evidence.
+step is to isolate the cause of the slower concurrent reporting responses
+before setting pilot latency targets. Each production gate still needs its
+own approved evidence.
 
 | Gate | Evidence still required for production approval |
 | --- | --- |
