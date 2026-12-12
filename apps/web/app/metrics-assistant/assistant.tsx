@@ -17,6 +17,7 @@ type Citation = {
   end: string;
   fields: string[];
   gold_sha256: string;
+  preview_sha256?: string;
 };
 
 type Answer = {
@@ -84,7 +85,14 @@ export default function Assistant() {
               {answer.citations.map((cite) => (
                 <section key={cite.source_id + cite.gold_sha256} className={styles.citation} aria-label="Source citation">
                   <h4>Source citation</h4>
-                  <Link href={`/workspaces?domain=mobility&view=historical&gold=${encodeURIComponent(cite.gold_sha256)}#taxi-gold-reporting`}>
+                  <Link href={{
+                    pathname: "/workspaces",
+                    query: {
+                      domain: "mobility", view: "historical", gold: cite.gold_sha256,
+                      ...(cite.preview_sha256 && { preview: cite.preview_sha256 }),
+                    },
+                    hash: "taxi-gold-reporting",
+                  }}>
                     NYC Yellow Taxi Gold reporting
                   </Link>
                   <dl>

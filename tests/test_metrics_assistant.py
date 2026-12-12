@@ -25,6 +25,7 @@ def snapshot():
     rows.append({"date": "2024-02-01", "trip_count": 9000, "within_source_month": False})
     return {
         "source_month": "2024-01", "gold_sha256": "f" * 64, "daily": rows,
+        "preview_sha256": "b" * 64,
         "in_month_days": 31, "in_month_trip_count": 345,
     }
 
@@ -47,6 +48,7 @@ class MetricsAssistantTests(unittest.TestCase):
                 self.assertIn(field, evidence["fields"])
                 self.assertEqual((evidence["start"], evidence["end"]), ("2024-01-01", "2024-01-31"))
                 self.assertEqual(evidence["gold_sha256"], "f" * 64)
+                self.assertEqual(evidence["preview_sha256"], "b" * 64)
 
     def test_unsupported_questions_never_load_the_snapshot(self):
         load = Mock(side_effect=AssertionError("unsupported question read the snapshot"))
@@ -161,7 +163,21 @@ class MetricsAssistantApiTests(unittest.TestCase):
             answer = self.client.post(self.path, json=question, headers=self.headers)
             self.assertEqual(answer.status_code, 200)
             self.assertEqual(answer.json()["value"], {"trips": 100, "dates": ["2024-01-02", "2024-01-05"]})
-            self.assertEqual(answer.json()["citations"][0]["gold_sha256"], old["gold_sha256"])
+            citation = answer.json()["citations"][0]
+            self.assertEqual(citation["gold_sha256"], old["gold_sha256"])
+            self.assertEqual(citation["preview_sha256"], hashlib.sha256(preview.read_bytes()).hexdigest())
+
+            # Republishing the preview can leave the Gold file unchanged.
+            preview.write_text(json.dumps({**old, "generated_at_utc": "2026-12-12T10:00:00Z"}), encoding="utf-8")
+            report = self.client.get("/api/v1/nyc-tlc/reporting", headers=self.headers)
+            new_answer = self.client.post(self.path, json=question, headers=self.headers)
+            self.assertEqual(report.status_code, 200)
+            self.assertEqual(new_answer.status_code, 200)
+            new_citation = new_answer.json()["citations"][0]
+            self.assertEqual(new_citation["gold_sha256"], citation["gold_sha256"])
+            self.assertNotEqual(new_citation["preview_sha256"], citation["preview_sha256"])
+            self.assertEqual(new_citation["preview_sha256"], report.json()["preview_sha256"])
+            self.assertEqual(new_answer.json()["value"], answer.json()["value"])
 
             tampered = json.loads(preview.read_text(encoding="utf-8"))
             tampered["daily"][0]["trip_count"] += 98

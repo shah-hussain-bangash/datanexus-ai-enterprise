@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
+from urllib.parse import parse_qs, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,6 +111,14 @@ def check_browser(origin, username, password, snapshot):
             page.get_by_text("Gold snapshot fingerprint", exact=True).click()
             expect(page.get_by_text(snapshot["gold_sha256"], exact=True)).to_be_visible()
 
+            citation = page.get_by_role("link", name="NYC Yellow Taxi Gold reporting")
+            parameters = parse_qs(urlsplit(citation.get_attribute("href")).query)
+            if parameters.get("preview") != [snapshot["preview_sha256"]]:
+                raise AssertionError("The citation does not match the local reporting preview")
+            citation.click()
+            expect(page.get_by_role("heading", name="Historical daily analytics")).to_be_visible(timeout=15_000)
+
+            page.goto(origin + "/metrics-assistant")
             question.fill("How much profit did the taxi operator earn?")
             page.get_by_role("button", name="Ask", exact=True).click()
             expect(page.get_by_role("heading", name="Outside this report’s scope")).to_be_visible()
@@ -174,7 +184,9 @@ def main():
     api_python = args.api_python.resolve()
     data_root = args.data_root.resolve()
     report = data_root / "nyc_tlc/silver_gold_2024_01/reporting_preview.json"
-    snapshot = json.loads(report.read_text(encoding="utf-8"))
+    raw_preview = report.read_bytes()
+    snapshot = json.loads(raw_preview.decode("utf-8"))
+    snapshot["preview_sha256"] = sha256(raw_preview).hexdigest()
     with TemporaryDirectory(prefix="datanexus-portal-smoke-") as temporary:
         with local_portal(api_python, data_root, Path(temporary)) as (web_origin, username, password, start_api):
             with start_api():

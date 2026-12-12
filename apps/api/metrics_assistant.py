@@ -101,6 +101,7 @@ def answer_question(question, load_snapshot, route=None):
             "start": first.isoformat(),
             "end": last.isoformat(),
             "gold_sha256": snapshot["gold_sha256"],
+            "preview_sha256": snapshot["preview_sha256"],
             "fields": fields,
         }],
     }

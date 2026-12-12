@@ -263,10 +263,12 @@ class BrowserAcceptanceTests(unittest.TestCase):
         page.get_by_text("Sign in to access historical reporting.").wait_for(timeout=15000)
         self.assertEqual(panel.locator(".tlc-explorer").count(),0)
 
-    def test_12_assistant_citation_distinguishes_replaced_gold(self):
+    def test_12_assistant_citation_distinguishes_replaced_preview_and_gold(self):
         cited = "a" * 64
+        cited_preview = "d" * 64
         report = {
             "source_month": "2024-01", "source_sha256": "b" * 64, "gold_sha256": cited,
+            "preview_sha256": cited_preview,
             "daily": [{"date": "2024-01-01", "trip_count": 4, "distance_sum": 6,
                        "total_amount_sum": 50, "within_source_month": True}],
         }
@@ -275,6 +277,7 @@ class BrowserAcceptanceTests(unittest.TestCase):
         self.page.route("**/api/portal/nyc-tlc/metrics-assistant", lambda route: route.fulfill(json={
             "status": "answered", "answer": "Synthetic fixture answer",
             "citations": [{"source_id": "nyc_tlc_yellow_taxi.local_gold", "gold_sha256": cited,
+                           "preview_sha256": cited_preview,
                            "start": "2024-01-01", "end": "2024-01-31", "fields": ["in_month_trip_count"]}],
         }))
         self.page.goto(BASE + "/metrics-assistant")
@@ -284,16 +287,25 @@ class BrowserAcceptanceTests(unittest.TestCase):
         panel = self.page.get_by_role("article", name="Local NYC TLC Gold reporting")
         expect(panel.locator(".tlc-explorer")).to_be_visible()
         self.assertIn("gold=" + cited, self.page.url)
+        self.assertIn("preview=" + cited_preview, self.page.url)
 
-        report["gold_sha256"] = "c" * 64
+        report["preview_sha256"] = "e" * 64
         self.page.reload()
         expect(panel.get_by_role("status")).to_have_text(
-            "The cited Gold snapshot is no longer active. Ask again using the active snapshot."
+            "The cited reporting snapshot is no longer active. Ask again using the active snapshot."
         )
         expect(panel.locator(".tlc-explorer")).to_have_count(0)
         expect(panel.get_by_role("link", name="Ask again using the active snapshot")).to_have_attribute(
             "href", "/metrics-assistant"
         )
+        # Previously saved links can still check the Gold fingerprint.
+        legacy = BASE + "/workspaces?domain=mobility&view=historical&gold=" + cited
+        self.page.goto(legacy)
+        expect(panel.locator(".tlc-explorer")).to_be_visible()
+        report["gold_sha256"] = "c" * 64
+        self.page.reload()
+        expect(panel.get_by_role("status")).to_contain_text("The cited reporting snapshot is no longer active.")
+        expect(panel.locator(".tlc-explorer")).to_have_count(0)
 
     def test_13_historical_workspace_keyboard_menu_and_reflow(self):
         self.page.set_viewport_size({"width": 320, "height": 800})

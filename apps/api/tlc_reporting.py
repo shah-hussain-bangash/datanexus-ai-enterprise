@@ -10,6 +10,7 @@ from pathlib import Path
 
 DEFAULT_REPORTING_MONTH = "2024-01"
 REPORTING_MONTHS = frozenset({DEFAULT_REPORTING_MONTH, "2024-02"})
+MAX_PREVIEW_BYTES = 250000
 
 def _sha(path):
     h=hashlib.sha256()
@@ -29,9 +30,13 @@ def read_preview(data_root, requested_month=DEFAULT_REPORTING_MONTH):
     for path in (file,transform,gold,silver):
         if not path.is_file() or path.is_symlink():
             raise FileNotFoundError("Local reporting snapshot unavailable")
-    if file.stat().st_size>250000 or transform.stat().st_size>65536:
+    if transform.stat().st_size>65536:
         raise ValueError("Reporting snapshot size exceeds local safety limit")
-    content=json.loads(file.read_text(encoding="utf-8"))
+    with file.open("rb") as stream:
+        raw_preview = stream.read(MAX_PREVIEW_BYTES + 1)
+    if len(raw_preview) > MAX_PREVIEW_BYTES:
+        raise ValueError("Reporting snapshot size exceeds local safety limit")
+    content=json.loads(raw_preview.decode("utf-8"))
     manifest=json.loads(transform.read_text(encoding="utf-8"))
     if not isinstance(content,dict) or not isinstance(manifest,dict):
         raise ValueError("Malformed local reporting metadata")
@@ -58,4 +63,4 @@ def read_preview(data_root, requested_month=DEFAULT_REPORTING_MONTH):
             raise ValueError("Reporting daily trip counts do not match the transform")
     if sum(x["trip_count"] for x in daily)!=content.get("silver_rows"):
         raise ValueError("Reporting total mismatch")
-    return content
+    return {**content, "preview_sha256": hashlib.sha256(raw_preview).hexdigest()}

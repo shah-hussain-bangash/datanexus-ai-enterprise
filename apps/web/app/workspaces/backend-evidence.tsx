@@ -7,7 +7,7 @@ import {Database,ShieldCheck,RefreshCw,AlertTriangle,LockKeyhole} from "lucide-r
 type Source={id:string;name:string;historical:string;latest:string;historical_state:string;latest_state:string;approved_snapshot:string|null;verified_rows:number|null};
 type Catalog={tenant_id:string;environment:string;sources:Source[]};
 type Bronze={tenant_id:string;source:string;state:string;downloads:{period:string;file_name:string;bytes:number;sha256:string;stage:string;schema_validated:boolean;row_count:null}[];caveat:string};
-type GoldReport={tenant_id:string;source_month:string;source_sha256:string;gold_sha256?:string;validated_source_rows:number;silver_rows:number;quarantined_rows:number;in_month_trip_count:number;outside_month_trip_count:number;in_month_days:number;outside_month_days:number;daily:GoldDay[];caveat:string};
+type GoldReport={tenant_id:string;source_month:string;source_sha256:string;gold_sha256?:string;preview_sha256?:string;validated_source_rows:number;silver_rows:number;quarantined_rows:number;in_month_trip_count:number;outside_month_trip_count:number;in_month_days:number;outside_month_days:number;daily:GoldDay[];caveat:string};
 type QualityEvidence={tenant_id:string;state:string;source_month:string;accepted_percent:number;quarantined_percent:number;source_records:number;silver_records:number;quarantined_records:number;out_of_month_trips:number;report_age_hours:number;report_age_band:string;validation_warning_counts:Record<string,number>;transformation_rejection_reasons:Record<string,number>;reconciliation_ok:boolean;production_approved:boolean;validation_completed_at_utc:string;report_generated_at_utc:string;live_source_freshness:null;caveat:string};
 type MtaObservation={event_id:string;feed_id:string;provider_timestamp_utc:string;observation_age_seconds:number;entities:number;trip_updates:number;vehicle_positions:number;alerts:number};
 type MtaResponse={tenant_id:string;state:string;count:number;observations:MtaObservation[];live_stream_connected:boolean;production_approved:boolean;caveat?:string};
@@ -77,10 +77,13 @@ export default function BackendEvidence(){
   void load<Catalog>("catalog",setCatalog);
   void load<Readiness>("readiness",setReadiness);
   void load<Bronze>("nyc-tlc/bronze",setBronze);
-  const citedGold=new URLSearchParams(window.location.search).get("gold");
+  const citation=new URLSearchParams(window.location.search);
+  const citedGold=citation.get("gold");
+  const citedPreview=citation.get("preview");
   void load<GoldReport>("nyc-tlc/reporting",report=>{
-   setGold(citedGold!==null&&report.state==="ready"&&report.data?.gold_sha256!==citedGold
-    ?{state:"stale"}:report);
+   const citationMismatch = (citedGold!==null&&report.data?.gold_sha256!==citedGold)
+     || (citedPreview!==null&&report.data?.preview_sha256!==citedPreview);
+   setGold(report.state==="ready"&&citationMismatch ?{state:"stale"}:report);
   },readGoldReport);
   void load<QualityEvidence>("nyc-tlc/quality",setQuality);
   void load<MtaResponse>("mta/observations",setMta);
@@ -177,7 +180,7 @@ export default function BackendEvidence(){
    </>}
   </article>
   <article id="taxi-gold-reporting" className="evidence-card" style={{marginTop:12}} aria-label="Local NYC TLC Gold reporting"><div className="evidence-title"><Database size={21}/><h3>Local NYC TLC Gold reporting</h3></div>
-   {gold.state==="stale"?<p role="status">The cited Gold snapshot is no longer active. <Link href="/metrics-assistant">Ask again using the active snapshot</Link>.</p>:
+   {gold.state==="stale"?<p role="status">The cited reporting snapshot is no longer active. <Link href="/metrics-assistant">Ask again using the active snapshot</Link>.</p>:
    gold.state==="loading"?<p role="status">Loading verified local daily aggregates...</p>:gold.state==="unauthorized"?<p>Sign in to access historical reporting.</p>:gold.state==="error"?<p>Historical reporting unavailable: {gold.message}. Run Phase 2.3 local export before viewing analytics.</p>:<><p><strong>Historical snapshot {gold.data?.source_month}</strong> • development-only, not a live source</p><div className="nx-health">
      {([["Validated source trips",gold.data?.validated_source_rows],["Accepted Silver trips",gold.data?.silver_rows],["Quarantined trips",gold.data?.quarantined_rows],["In-month trips",gold.data?.in_month_trip_count],["Outside-month trips",gold.data?.outside_month_trip_count]] as [string,number|undefined][]).map(([name,value])=><div key={name}><small>{name}</small><strong>{value===undefined?"—":value.toLocaleString()}</strong></div>)}
     </div><p>Verified data lineage: {gold.data?.source_sha256.slice(0,16)}… • {gold.data?.in_month_days} January dates / {gold.data?.outside_month_days} out-of-month dates</p>

@@ -77,7 +77,8 @@ class LocalReportingTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError, "modified after export"):
     api.read_preview(d)
    gold_file.write_bytes(original_gold)
-   self.assertEqual(api.read_preview(d), snapshot)
+   digest = hashlib.sha256((root / "reporting_preview.json").read_bytes()).hexdigest()
+   self.assertEqual(api.read_preview(d), {**snapshot, "preview_sha256": digest})
    manifest = root / "transform_manifest.json"
    metadata = json.loads(manifest.read_text(encoding="utf-8"))
    alternate = root / "alternate.json"
@@ -122,7 +123,8 @@ class LocalReportingTests(unittest.TestCase):
                 results = list(workers.map(lambda _: publish(), range(2)))
         winners = [result for result in results if result is not None]
         self.assertEqual(len(winners), 1)
-        self.assertEqual(api.read_preview(data_root), winners[0])
+        digest = hashlib.sha256((root / "reporting_preview.json").read_bytes()).hexdigest()
+        self.assertEqual(api.read_preview(data_root), {**winners[0], "preview_sha256": digest})
         self.assertEqual(list(root.glob(".report-preview-*")), [])
 
  def test_process_exit_before_publication_leaves_no_visible_snapshot(self):
@@ -155,7 +157,8 @@ publish(sys.argv[2])
         with self.assertRaises(FileNotFoundError):
             api.read_preview(data_root)
         published = publisher.build_snapshot(root)
-        self.assertEqual(api.read_preview(data_root), published)
+        digest = hashlib.sha256((root / "reporting_preview.json").read_bytes()).hexdigest()
+        self.assertEqual(api.read_preview(data_root), {**published, "preview_sha256": digest})
         self.assertEqual(list(root.glob(".report-preview-*")), staged)
 
 
