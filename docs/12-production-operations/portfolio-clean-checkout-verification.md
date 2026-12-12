@@ -193,6 +193,40 @@ as-yet-unexamined chronological data with documented input availability
 at each decision timestamp. The monthly archives used here do not
 establish operational daily input availability.
 
+### Prespecified April forecast evaluation
+
+Protocol recorded on 12 December 2026 before acquiring or examining April
+counts for this evaluation. The earlier forecast results cover January,
+February and 1–7 March. April is the first subsequent source month outside
+those reported forecast comparisons.
+
+- **Target and origin.** Predict accepted daily NYC Yellow Taxi pickups for
+  1–7 April 2024. Freeze all seven predictions at the end of 31 March,
+  New York local time. Use accepted March 2024 daily pickup counts with
+  no April observations, kept fixed for the entire seven-day window.
+- **Baselines.** Use the seven-day seasonal and last-observation baselines
+  from [PR #39](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/39)
+  at `127bcb707a8bd489d4ea133823b810e5d7d5772c`. Compare both with the
+  March arithmetic mean for each forecast day's weekday. Keep fractional
+  predictions unrounded until scoring. Freeze the seven rows before
+  transforming the April file.
+- **Scoring.** Report WAPE as the primary metric for all seven dates, plus
+  MAE and signed bias in trips. Report the absolute residual for each
+  horizon day. Include all dates and do not refit or switch the baseline
+  after observing April. Treat this as one prospective choice of dates
+  within a retrospective benchmark.
+- **Input integrity.** Reuse the previously verified March preview
+  (`316bb5c62789b5ef5fae4ca939453edb26a6aa50c480a8eb13a9f2813244ba02`).
+  Acquire the official April archive in new local storage. Record the raw,
+  Gold and preview SHA-256 and run the same validation and transformation.
+  Stop for a changed March fingerprint, incomplete source month, or
+  failed reconciliation. Keep provider files and generated reports local.
+- **Availability.** Record what can be verified about the publisher's
+  release schedule and the actual availability of March data at the
+  forecast origin. Keep the score retrospective unless inputs can be
+  shown to have existed at that timestamp. The April outcomes are
+  evaluation labels only.
+
 ## Standalone Power BI Desktop acceptance
 
 On 12 December 2026, a fresh extraction from draft revision
