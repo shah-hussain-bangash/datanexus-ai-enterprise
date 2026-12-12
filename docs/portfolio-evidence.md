@@ -71,6 +71,11 @@ changes. On a browser failure it saves available screenshots as the
 
 ## Reproduce the taxi workflow
 
+For a clean checkout that needs only January Taxi data, follow the
+[locked environment and local acceptance guide](12-production-operations/portfolio-clean-checkout-verification.md).
+It covers the taxi-only Power BI export, authenticated browser journey, and
+the separate forecast reproduction.
+
 Use a clean local checkout with Python, PyArrow, and the dependencies in `apps/api/requirements.txt` plus `httpx`. Keep all data in ignored storage. Download once from TLC if the matching Parquet and acquisition manifest are absent. Confirm the [source register](04-data-architecture/source-register.md) before any external sharing.
 
 ```powershell
