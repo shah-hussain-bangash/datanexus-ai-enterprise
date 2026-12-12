@@ -329,6 +329,9 @@ for other outward-facing data uses remain open.
 
 ## Portfolio release review
 
+Use the [independent review checklist](12-production-operations/portfolio-independent-review.md)
+to reproduce the pinned local candidate and record a review decision.
+
 [Draft PR #50](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/pull/50)
 is the integration candidate against `main` at `7d331df`. Its ancestry contains
 the exact heads below. Once approved, these changes can be accepted through
