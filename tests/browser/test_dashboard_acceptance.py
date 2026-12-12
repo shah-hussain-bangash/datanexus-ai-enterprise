@@ -270,6 +270,61 @@ class BrowserAcceptanceTests(unittest.TestCase):
         page.get_by_text("Sign in to access historical reporting.").wait_for(timeout=15000)
         self.assertEqual(panel.locator(".tlc-explorer").count(),0)
 
+    def test_14_taxi_month_switch_preserves_the_leap_day_and_source_scope(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        january = {
+            "source_month": "2024-01", "source_sha256": "a" * 64, "gold_sha256": "b" * 64,
+            "daily": [{"date": "2024-01-01", "trip_count": 4, "distance_sum": 6,
+                       "total_amount_sum": 50, "within_source_month": True}],
+        }
+        february = {
+            "source_month": "2024-02", "source_sha256": "c" * 64,
+            "daily": [{"date": "2024-02-29", "trip_count": 7, "distance_sum": 8,
+                       "total_amount_sum": 60, "within_source_month": True},
+                      {"date": "2024-03-01", "trip_count": 8, "distance_sum": 9,
+                       "total_amount_sum": 70, "within_source_month": False}],
+        }
+        responses = {"2024-01": january, "2024-02": february}
+
+        def reporting(route):
+            month = parse_qs(urlsplit(route.request.url).query).get("month", ["2024-01"])[0]
+            if month in responses:
+                route.fulfill(json=responses[month])
+            else:
+                route.fulfill(status=503, json={})
+
+        self.page.route("**/api/portal/nyc-tlc/reporting*", reporting)
+        url = BASE + "/workspaces?domain=mobility&view=historical"
+        self.page.goto(url + "&gold=" + january["gold_sha256"] + "#taxi-gold-reporting")
+        panel = self.page.get_by_role("article", name="Local NYC TLC Gold reporting")
+        month = panel.get_by_label("Taxi reporting month")
+        end = panel.get_by_label("Historical to date")
+        expect(end).to_have_value("2024-01-31")
+        month.select_option("2024-02")
+        expect(end).to_have_value("2024-02-29")
+        expect(panel.locator(".tlc-table tbody tr")).to_have_count(1)
+        expect(panel.locator(".tlc-table tbody tr").first.get_by_role("cell", name="February", exact=True)).to_be_visible()
+        self.assertNotIn("gold=", self.page.url)
+        expect(panel.get_by_role("button", name="2024-02-29", exact=True)).to_be_visible()
+        expect(panel.get_by_role("button", name="2024-01-01", exact=True)).to_have_count(0)
+        end.fill("2024-02-28")
+        expect(panel.get_by_text("No real Gold records in the selected date range.")).to_be_visible()
+        panel.get_by_role("button", name="Reset filters").click()
+        expect(end).to_have_value("2024-02-29")
+        self.page.reload()
+        expect(end).to_have_value("2024-02-29")
+        self.page.go_back()
+        expect(end).to_have_value("2024-01-31")
+
+        self.page.goto(url + "&month=2024-03")
+        expect(panel.get_by_text("Choose January or February 2024.", exact=False)).to_be_visible()
+        expect(panel.locator(".tlc-explorer")).to_have_count(0)
+        del responses["2024-02"]
+        month.select_option("2024-02")
+        expect(panel.get_by_text("Backend unavailable (HTTP 503)", exact=False)).to_be_visible()
+        expect(panel.locator(".tlc-explorer")).to_have_count(0)
+
     def test_12_assistant_citation_distinguishes_replaced_preview_and_gold(self):
         cited = "a" * 64
         cited_preview = "d" * 64

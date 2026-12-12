@@ -684,6 +684,26 @@ browser check, altering one dollar total returned HTTP 503 and displayed
 the unavailable state. Restoring the original preview restored the
 confirmation.
 
+### January and February Portal selection
+
+On 12 December 2026, an isolated production build used the previously
+verified January and February reporting artifacts and a disposable
+operator. Chromium changed months from the same report panel. January
+showed 2,926,979 trips. February showed **2,966,765 trips over 29 pickup
+dates**, with 29 February visible and the date range ending on that day.
+Reload and Back/Forward restored the month in the address.
+
+| Check | Observed result |
+| --- | --- |
+| Unsupported or repeated month parameter | Portal returned HTTP 422. |
+| Missing February preview | Portal returned HTTP 503 and retained the February selection with the report unavailable. |
+| Restore the February preview and refresh evidence | The same selection showed the February dates and totals again. |
+| Month change from a pinned report link | The browser regression removed the earlier citation fingerprint when choosing a different month. Back restored the earlier link. |
+
+The month selector applies to the historical Taxi report. The local
+January quality panel, Taxi Metrics Assistant and Unified Power BI Taxi
+export retain their January scope. [February API checks](phase-2-3-nyc-tlc-reporting.md#february-api-verification)
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external

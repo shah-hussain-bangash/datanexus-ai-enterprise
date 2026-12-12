@@ -44,8 +44,13 @@ the [clean-checkout procedure](portfolio-clean-checkout-verification.md#reproduc
 The authenticated backend route `GET /api/v1/nyc-tlc/reporting` accepts
 `?month=2024-02` and defaults to January 2024. The month must be January or
 February 2024. An unsupported month returns 422. A supported month with missing
-or invalid local artifacts returns 503. The Portal panel and Unified Power BI
-export continue to use the January workflow.
+or invalid local artifacts returns 503. In **Local NYC TLC Gold reporting**,
+select **February 2024** from **Taxi reporting month**. The Portal keeps the
+choice in the `month` URL parameter and resets date and metric filters for the
+selected snapshot. February defaults through 29 February 2024. If the
+February snapshot is missing, its selection stays visible and the report
+shows the unavailable state. The Taxi Metrics Assistant and Unified Power BI
+taxi export use the January workflow.
 
 To reproduce with an isolated data root on a machine with PyArrow:
 
