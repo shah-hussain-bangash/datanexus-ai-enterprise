@@ -745,6 +745,28 @@ January’s four exact questions and three access controls also passed
 the independent evaluator.
 
 
+### February taxi selection in the Unified Power BI export
+
+On 12 December 2026, the taxi-only export and the local eight-domain
+preview both included January and February as separate dataset rows.
+The local preview used fictional Dubai values and contained 10
+dropdown selections across eight domains. The two taxi selections
+matched the protected reporting loader on trip counts, dollar totals,
+and mileage for all 60 dates.
+
+| Taxi selection | Dates | Accepted trips | Trip totals | Reported miles |
+| --- | ---: | ---: | ---: | ---: |
+| January 2024 | 31 | 2,926,979 | USD 80,339,725.08 | 10,714,036.37 |
+| February 2024 | 29 | 2,966,765 | USD 80,980,208.77 | 11,490,023.75 |
+
+Removing the February preview in an isolated copy caused the export
+to fail and preserved the prior JSON file byte for byte. Automated
+regression checks also rejected incorrect month, raw source, and
+Gold fingerprints. The February export requires explicit opt-in.
+The isolated project opened in Power BI Desktop. The window did not
+expose a capture or an accessibility tree, so this run verifies the
+export and leaves the visual dropdown check open.
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external

@@ -52,8 +52,9 @@ February snapshot is missing, its selection stays visible and the report
 shows the unavailable state. Use **Ask the Taxi Metrics Assistant** to open
 the assistant for the selected month. February supports the listed exact
 questions for trip total, peak day, daily average, and date coverage. Answers
-link back to the exact reporting preview. Optional model routing and the
-Unified Power BI taxi export continue to use the January workflow.
+link back to the exact reporting preview. Optional model routing remains
+available for January. The [Unified Power BI exporter](../../dashboards/powerbi/README.md#load-data)
+can include February as a separate dropdown selection alongside January.
 
 To reproduce with an isolated data root on a machine with PyArrow:
 

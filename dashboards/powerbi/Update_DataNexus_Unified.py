@@ -4,17 +4,30 @@ The historical mode reads local artifacts and requires pyarrow for taxi
 reconciliation. The synthetic demo uses only built-in fictional values.
 Neither mode calls providers or writes to source artifacts.
 """
-import argparse, datetime as dt, json, math, os, sqlite3, tempfile
+import argparse, datetime as dt, hashlib, json, math, os, sqlite3, tempfile
 from pathlib import Path
 
-def taxi_preview_rows(folder, pq):
+def taxi_preview_rows(folder, pq, *, verified_month=None, source_sha256=None):
     preview = json.loads((folder / "reporting_preview.json").read_text(encoding="utf-8"))
     daily = preview["daily"]
+    if verified_month is not None:
+        if preview.get("source_month") != verified_month:
+            raise ValueError("Taxi reporting preview month does not match the selected month")
+        if preview.get("source_sha256") != source_sha256:
+            raise ValueError("Taxi source checksum does not match the reporting preview")
+        if any(row.get("within_source_month") is not row["date"].startswith(verified_month + "-")
+               for row in daily):
+            raise ValueError("Taxi date scope does not match the reporting month")
     gold_path = folder / "gold_daily_trips.parquet"
-    if "gold_sha256" in preview and not gold_path.is_file():
+    if (verified_month or "gold_sha256" in preview) and not gold_path.is_file():
         raise ValueError("Taxi reporting preview is missing its Gold file")
     if gold_path.exists():
         with gold_path.open("rb") as stream:
+            if verified_month is not None:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                if digest != preview.get("gold_sha256"):
+                    raise ValueError("Taxi Gold checksum does not match the reporting preview")
+                stream.seek(0)
             gold = pq.ParquetFile(stream)
             row_count = gold.metadata.num_rows
             if row_count > 400:
@@ -36,9 +49,11 @@ def taxi_preview_rows(folder, pq):
     return daily
 
 
-def build(repo, *, public_preview=False, synthetic_demo=False, taxi_only=False):
+def build(repo, *, public_preview=False, synthetic_demo=False, taxi_only=False, include_taxi_february=False):
     if sum((public_preview, synthetic_demo, taxi_only)) > 1:
         raise ValueError('Choose only one reporting mode')
+    if synthetic_demo and include_taxi_february:
+        raise ValueError('February requires local historical taxi evidence')
     root=repo/'data/dev'; rows={}; datasets=[]
     def meta(id,name,labels,formats,context,vm='sum',am='mean',sm='sum',trend='activity',note='Required numeric fields present; not a production quality certification.'):
         datasets.append(dict(ID=id,Dataset=name,Context=context,QualityNote=note,
@@ -106,18 +121,39 @@ def build(repo, *, public_preview=False, synthetic_demo=False, taxi_only=False):
             add('property', day, region, sales, property_value, 1, property_value, sales, 1, None)
         return {**result(), 'synthetic_demo': True}
 
-    meta('taxi','NYC Taxi | Jan 2024',['Accepted trips','Trip totals | USD','Average trip total | USD','Distance | miles'],[n,usd,usd,dec],'NYC TLC Yellow Taxi | Historical January 2024 | USD / miles',note='Taxi source rows accepted by local rules. Date filters apply to pickup dates; out-of-month rows excluded.')
     import pyarrow.parquet as pq, pyarrow.compute as pc, pyarrow as pa
-    counts=pc.value_counts(pc.cast(pq.read_table(root/'nyc_tlc/yellow_tripdata_2024-01.parquet',columns=['tpep_pickup_datetime']).column(0),pa.date32())).to_pylist()
-    raw={str(x['values']):x['counts'] for x in counts}
-    daily=taxi_preview_rows(root/'nyc_tlc/silver_gold_2024_01', pq)
-    accepted={x['date']:x for x in daily if x['date'].startswith('2024-01-')}
-    for date in sorted({day for day in raw if day.startswith('2024-01-')} | accepted.keys()):
-        x=accepted.get(date,{})
-        count=x.get('trip_count',0);bad=raw.get(date,0)-count
-        if bad<0:raise ValueError('Taxi reconciliation failed')
-        amount=x.get('total_amount_sum',0)
-        add('taxi',date,'New York City',count,amount,1,amount,count,x.get('distance_sum',0),0,count,bad)
+
+    def add_taxi_month(dataset_id, month, short_label, long_label, *, verified=False):
+        meta(dataset_id, f'NYC Taxi | {short_label}',
+             ['Accepted trips', 'Trip totals | USD', 'Average trip total | USD', 'Distance | miles'],
+             [n, usd, usd, dec], f'NYC TLC Yellow Taxi | Historical {long_label} | USD / miles',
+             note='Taxi source rows accepted by local rules. Date filters apply to pickup dates; out-of-month rows excluded.')
+        with (root / 'nyc_tlc' / f'yellow_tripdata_{month}.parquet').open('rb') as source:
+            source_sha256 = None
+            if verified:
+                source_sha256 = hashlib.file_digest(source, "sha256").hexdigest()
+                source.seek(0)
+            pickups = pq.read_table(source, columns=['tpep_pickup_datetime']).column(0)
+            counts = pc.value_counts(pc.cast(pickups, pa.date32())).to_pylist()
+        raw = {str(row['values']): row['counts'] for row in counts}
+        folder = root / 'nyc_tlc' / f"silver_gold_{month.replace('-', '_')}"
+        daily = taxi_preview_rows(folder, pq, verified_month=month if verified else None,
+                                  source_sha256=source_sha256)
+        prefix = month + '-'
+        accepted = {row['date']: row for row in daily if row['date'].startswith(prefix)}
+        for day in sorted({day for day in raw if day.startswith(prefix)} | accepted.keys()):
+            row = accepted.get(day, {})
+            count = row.get('trip_count', 0)
+            bad = raw.get(day, 0) - count
+            if bad < 0:
+                raise ValueError(f'Taxi reconciliation failed for {month}')
+            amount = row.get('total_amount_sum', 0)
+            add(dataset_id, day, 'New York City', count, amount, 1, amount, count,
+                row.get('distance_sum', 0), 0, count, bad)
+
+    add_taxi_month('taxi', '2024-01', 'Jan 2024', 'January 2024')
+    if include_taxi_february:
+        add_taxi_month('taxi-february', '2024-02', 'Feb 2024', 'February 2024', verified=True)
     if taxi_only:
         return result()
     meta('mta','MTA Transit | Jan 2024',['Subway ridership','Transfers','Riders per station-hour','Station-hour records'],[n,n,dec,n],'MTA Open NY | Station-hour aggregates | January 2024')
@@ -178,11 +214,18 @@ def main():
     mode=p.add_mutually_exclusive_group()
     mode.add_argument('--public-preview',action='store_true',help='Use synthetic Dubai property rows. Review the other source terms before distribution.')
     mode.add_argument('--synthetic-demo',action='store_true',help='Use fictional data for all nine dataset selections without reading local source files.')
-    mode.add_argument('--taxi-only',action='store_true',help='Export the local January NYC Taxi report without requiring other providers.')
+    mode.add_argument('--taxi-only',action='store_true',help='Export local NYC Taxi reports without requiring other providers.')
+    p.add_argument('--include-taxi-february', action='store_true',
+                   help='Add a February NYC Taxi selection from verified local artifacts.')
     a=p.parse_args()
+    if a.include_taxi_february and a.synthetic_demo:
+        p.error('--include-taxi-february requires local historical data')
+    if a.include_taxi_february and a.output is None:
+        p.error('--include-taxi-february requires --output in a separate local folder')
     if (a.synthetic_demo or a.taxi_only) and a.output is None:
         p.error('--synthetic-demo and --taxi-only require --output in a separate local folder')
-    data=build(a.repo,public_preview=a.public_preview,synthetic_demo=a.synthetic_demo,taxi_only=a.taxi_only)
+    data=build(a.repo, public_preview=a.public_preview, synthetic_demo=a.synthetic_demo,
+               taxi_only=a.taxi_only, include_taxi_february=a.include_taxi_february)
     write_export(data,a.output or Path(__file__).parent/'DataNexus_Unified_Data.json')
     for d in data['datasets']:
         r=[x for x in data['daily'] if x['DatasetID']==d['ID']]

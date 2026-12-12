@@ -29,6 +29,19 @@ provider data or writes to those artifacts. Then use Home > Refresh in Power BI.
 The teal Home > Refresh label on the report is a reminder; it is not an
 in-report refresh action. Dataset selection filters imported data immediately.
 
+To add both **NYC Taxi | Jan 2024** and **NYC Taxi | Feb 2024** to the same
+dashboard dropdown, include the February raw Parquet and its derived
+`silver_gold_2024_02` reporting artifacts under `data/dev/nyc_tlc`, then run:
+
+```text
+python Update_DataNexus_Unified.py --repo <local-DataNexus-repository> --include-taxi-february --output <PowerBIDataRoot>/DataNexus_Unified_Data.json
+```
+
+Refresh the existing report, clear any date filters, and choose **NYC Taxi |
+Feb 2024**. The other selections remain available. If the February evidence is
+unavailable or fails verification, the last import file is preserved. Add
+`--taxi-only` to generate a separate two-month import without other providers.
+
 For a local preview with fictional Dubai values, pass `--public-preview` with
 an explicit output path in a separate local folder. The exporter skips the
 operator CSV and its aggregates. Other provider-derived inputs can still

@@ -1,5 +1,6 @@
 """Regression coverage for publishing the Unified Power BI import."""
 from datetime import datetime
+from hashlib import sha256
 from importlib.util import find_spec, module_from_spec, spec_from_file_location
 import json
 from pathlib import Path, PurePosixPath
@@ -63,6 +64,69 @@ class UnifiedExportTests(unittest.TestCase):
             (gold / "gold_daily_trips.parquet").unlink()
             with self.assertRaisesRegex(ValueError, "missing its Gold file"):
                 exporter.build(root, taxi_only=True)
+
+    @unittest.skipUnless(find_spec("pyarrow"), "Taxi Parquet export requires PyArrow")
+    def test_february_is_a_separate_verified_selection_and_failed_refresh_preserves_output(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "data/dev/nyc_tlc"
+            january = source / "silver_gold_2024_01"
+            february = source / "silver_gold_2024_02"
+            january.mkdir(parents=True)
+            february.mkdir()
+            pq.write_table(pa.table({"tpep_pickup_datetime": [datetime(2024, 1, 1)]}),
+                           source / "yellow_tripdata_2024-01.parquet")
+            (january / "reporting_preview.json").write_text(json.dumps({"daily": [
+                {"date": "2024-01-01", "trip_count": 1, "total_amount_sum": 7.0, "distance_sum": 2.0},
+            ]}), encoding="utf-8")
+            leap_day, outside = datetime(2024, 2, 29), datetime(2024, 3, 1)
+            bronze = source / "yellow_tripdata_2024-02.parquet"
+            pq.write_table(pa.table({"tpep_pickup_datetime": [leap_day, leap_day, outside]}), bronze)
+            gold = february / "gold_daily_trips.parquet"
+            pq.write_table(pa.table({
+                "pickup_date": [leap_day.date(), outside.date()], "trip_count": [1, 1],
+                "total_amount_sum": [24.5, 8.0], "trip_distance_sum": [3.25, 1.2],
+            }), gold)
+            preview = february / "reporting_preview.json"
+            snapshot = {"source_month": "2024-02", "source_sha256": sha256(bronze.read_bytes()).hexdigest(),
+                        "gold_sha256": sha256(gold.read_bytes()).hexdigest(), "daily": [
+                {"date": "2024-02-29", "trip_count": 1, "total_amount_sum": 24.5, "distance_sum": 3.25,
+                 "within_source_month": True},
+                {"date": "2024-03-01", "trip_count": 1, "total_amount_sum": 8.0, "distance_sum": 1.2,
+                 "within_source_month": False},
+            ]}
+            preview.write_text(json.dumps(snapshot), encoding="utf-8")
+
+            baseline = exporter.build(root, taxi_only=True)
+            result = exporter.build(root, taxi_only=True, include_taxi_february=True)
+            self.assertEqual(result["datasets"][:1], baseline["datasets"])
+            self.assertEqual(result["daily"][:1], baseline["daily"])
+            self.assertEqual(result["datasets"][1]["Dataset"], "NYC Taxi | Feb 2024")
+            self.assertEqual(result["datasets"][1]["Coverage"], "2024-02-29 to 2024-02-29")
+            row = result["daily"][1]
+            self.assertEqual((row["DatasetID"], row["Date"]), ("taxi-february", "2024-02-29"))
+            self.assertEqual((row["Activity"], row["Good"], row["Bad"]), (1, 1, 1))
+            self.assertEqual((row["ValueTotal"], row["Secondary"]), (24.5, 3.25))
+
+            output = root / "DataNexus_Unified_Data.json"
+            exporter.write_export(result, output)
+            original = output.read_bytes()
+            command = [sys.executable, "-B", str(spec.origin), "--repo", str(root), "--taxi-only",
+                       "--include-taxi-february", "--output", str(output)]
+            for changes, message in (
+                ({"source_month": "2024-01"}, "preview month"),
+                ({"gold_sha256": "0" * 64}, "Gold checksum"),
+                ({"source_sha256": "0" * 64}, "source checksum"),
+            ):
+                with self.subTest(message=message):
+                    preview.write_text(json.dumps({**snapshot, **changes}), encoding="utf-8")
+                    failure = subprocess.run(command, capture_output=True, text=True)
+                    self.assertNotEqual(failure.returncode, 0)
+                    self.assertIn(message, failure.stderr)
+                    self.assertEqual(output.read_bytes(), original)
 
     def test_standalone_demo_archive_embeds_the_fictional_snapshot(self):
         bundle = ROOT / "dashboards/powerbi/demo/DataNexus_PowerBI_Synthetic_Demo.zip"
