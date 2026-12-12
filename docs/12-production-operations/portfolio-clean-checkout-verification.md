@@ -700,9 +700,32 @@ Reload and Back/Forward restored the month in the address.
 | Restore the February preview and refresh evidence | The same selection showed the February dates and totals again. |
 | Month change from a pinned report link | The browser regression removed the earlier citation fingerprint when choosing a different month. Back restored the earlier link. |
 
-The month selector applies to the historical Taxi report. The local
-January quality panel, Taxi Metrics Assistant and Unified Power BI Taxi
-export retain their January scope. [February API checks](phase-2-3-nyc-tlc-reporting.md#february-api-verification)
+The selector switches the historical Taxi report. The Taxi Metrics
+Assistant and Unified Power BI Taxi export retain their January scope.
+[February API checks](phase-2-3-nyc-tlc-reporting.md#february-api-verification)
+
+### February quality and reporting reconciliation
+
+On 12 December 2026, a clean February transform used the previously
+validated TLC archive. The regenerated Gold Parquet had SHA-256
+`794e0b5cde8a68cc96d41e734378ee60374e945da9de92f5214a43cdb7e061af`.
+The February report and quality endpoints returned the same preview
+fingerprint, `8960014c91f1760963dc9db57fb33695a7497c19c5c57438de950276a6e3159a`.
+
+Changing the month in Chromium updated both panels. February’s
+3,007,526 scanned records reconciled to 2,966,779 accepted and 40,747
+quarantined. Fourteen accepted out-of-month trips left 2,966,765
+trips across 29 in-month dates. The regenerated preview confirmed the
+daily dollar and mileage checks and showed USD 80,980,208.77 in source
+trip totals and 11,490,023.75 reported miles.
+
+The quality proxy returned HTTP 401 for an unsigned request and HTTP
+422 for unsupported and repeated month values with a signed session.
+Removing the disposable February validation file made the quality
+request return HTTP 503 while the February Gold report remained
+visible. Restoring the file and refreshing recovered the quality
+panel. A separate browser regression changed one response fingerprint
+and verified that the Portal withheld mismatched quality figures.
 
 ## Production acceptance
 

@@ -9,7 +9,7 @@ type Source={id:string;name:string;historical:string;latest:string;historical_st
 type Catalog={tenant_id:string;environment:string;sources:Source[]};
 type Bronze={tenant_id:string;source:string;state:string;downloads:{period:string;file_name:string;bytes:number;sha256:string;stage:string;schema_validated:boolean;row_count:null}[];caveat:string};
 type GoldReport={tenant_id:string;source_month:string;source_sha256:string;gold_sha256?:string;preview_sha256?:string;daily_reporting_values_verified?:boolean;validated_source_rows:number;silver_rows:number;quarantined_rows:number;in_month_trip_count:number;outside_month_trip_count:number;in_month_days:number;outside_month_days:number;daily:GoldDay[];caveat:string};
-type QualityEvidence={tenant_id:string;state:string;source_month:string;accepted_percent:number;quarantined_percent:number;source_records:number;silver_records:number;quarantined_records:number;out_of_month_trips:number;report_age_hours:number;report_age_band:string;validation_warning_counts:Record<string,number>;transformation_rejection_reasons:Record<string,number>;reconciliation_ok:boolean;production_approved:boolean;validation_completed_at_utc:string;report_generated_at_utc:string;live_source_freshness:null;caveat:string};
+type QualityEvidence={tenant_id:string;state:string;source_month:string;preview_sha256?:string;accepted_percent:number;quarantined_percent:number;source_records:number;silver_records:number;quarantined_records:number;out_of_month_trips:number;report_age_hours:number;report_age_band:string;validation_warning_counts:Record<string,number>;transformation_rejection_reasons:Record<string,number>;reconciliation_ok:boolean;production_approved:boolean;validation_completed_at_utc:string;report_generated_at_utc:string;live_source_freshness:null;caveat:string};
 type MtaObservation={event_id:string;feed_id:string;provider_timestamp_utc:string;observation_age_seconds:number;entities:number;trip_updates:number;vehicle_positions:number;alerts:number};
 type MtaResponse={tenant_id:string;state:string;count:number;observations:MtaObservation[];live_stream_connected:boolean;production_approved:boolean;caveat?:string};
 type MtaMonitor={tenant_id:string;state:string;checked_at_utc:string;consumer_lag_messages:number|null;offset_state:string;stored_aggregate_records:number;latest_stored_source_age_seconds:number;snapshot_age_seconds:number;snapshot_stale:boolean;caveat:string};
@@ -86,6 +86,7 @@ export default function BackendEvidence(){
  useEffect(()=>{
   function syncSelection(){
    setGold({state:"loading"});
+   setQuality({state:"loading"});
    setTaxiSelection(readTaxiSelection());
   }
   syncSelection();
@@ -97,12 +98,14 @@ export default function BackendEvidence(){
   const {month,citedGold,citedPreview}=taxiSelection;
   if(month===null){
    setGold({state:"error",message:"Choose January or February 2024."});
+   setQuality({state:"error",message:"Choose January or February 2024."});
    return;
   }
   const request=new AbortController();
-  const path=month===DEFAULT_TAXI_MONTH?"nyc-tlc/reporting":"nyc-tlc/reporting?month="+month;
+  const query=month===DEFAULT_TAXI_MONTH?"":"?month="+month;
   setGold({state:"loading"});
-  void loadEvidence<GoldReport>(path,request.signal,payload=>{
+  setQuality({state:"loading"});
+  void loadEvidence<GoldReport>("nyc-tlc/reporting"+query,request.signal,payload=>{
    const report=readGoldReport(payload);
    return report?.source_month===month?report:null;
   }).then(report=>{
@@ -110,6 +113,17 @@ export default function BackendEvidence(){
    const citationMismatch = (citedGold!==null&&report.data?.gold_sha256!==citedGold)
      || (citedPreview!==null&&report.data?.preview_sha256!==citedPreview);
    setGold(report.state==="ready"&&citationMismatch?{state:"stale"}:report);
+  });
+  void loadEvidence<QualityEvidence>("nyc-tlc/quality"+query,request.signal,payload=>{
+   const evidence=payload as QualityEvidence|null;
+   if(evidence?.source_month!==month)return null;
+   const metrics=[evidence.accepted_percent,evidence.quarantined_percent,evidence.out_of_month_trips,evidence.report_age_hours];
+   const counters=[evidence.validation_warning_counts,evidence.transformation_rejection_reasons];
+   if(metrics.some(value=>!Number.isFinite(value))||counters.some(value=>!value||typeof value!=="object"
+       ||Array.isArray(value)||Object.values(value).some(count=>!Number.isInteger(count)||count<0)))return null;
+   return evidence;
+  }).then(report=>{
+   if(!request.signal.aborted)setQuality(report);
   });
   return()=>request.abort();
  },[taxiSelection,refresh]);
@@ -120,6 +134,7 @@ export default function BackendEvidence(){
   url.searchParams.delete("preview");
   window.history.pushState(null,"",url);
   setGold({state:"loading"});
+  setQuality({state:"loading"});
   setTaxiSelection(readTaxiSelection());
  }
  useEffect(()=>{
@@ -128,11 +143,10 @@ export default function BackendEvidence(){
    const result=await loadEvidence<T>(path,request.signal);
    if(!request.signal.aborted)setter(result);
   }
-  setCatalog({state:"loading"});setReadiness({state:"loading"});setBronze({state:"loading"});setQuality({state:"loading"});setMta({state:"loading"});setMonitor({state:"loading"});setHistory({state:"loading"});setIncidents({state:"loading"});setRecovery({state:"loading"});
+  setCatalog({state:"loading"});setReadiness({state:"loading"});setBronze({state:"loading"});setMta({state:"loading"});setMonitor({state:"loading"});setHistory({state:"loading"});setIncidents({state:"loading"});setRecovery({state:"loading"});
   void load<Catalog>("catalog",setCatalog);
   void load<Readiness>("readiness",setReadiness);
   void load<Bronze>("nyc-tlc/bronze",setBronze);
-  void load<QualityEvidence>("nyc-tlc/quality",setQuality);
   void load<MtaResponse>("mta/observations",setMta);
   void load<MtaMonitor>("mta/monitor",setMonitor);
   void load<MtaAlertHistory>("mta/alert-history",setHistory);
@@ -140,6 +154,15 @@ export default function BackendEvidence(){
   void load<MtaRecoveryResponse>("mta/recovery",setRecovery);
   return()=>request.abort();
  },[refresh]);
+ let visibleQuality=quality;
+ if(quality.state==="ready"&&gold.state==="loading"){
+  visibleQuality={state:"loading"};
+ }else if(quality.state==="ready"&&gold.state==="stale"){
+  visibleQuality={state:"error",message:"The cited snapshot is no longer active."};
+ }else if(quality.state==="ready"&&gold.state==="ready"&&quality.data?.preview_sha256&&gold.data?.preview_sha256
+          &&quality.data.preview_sha256!==gold.data.preview_sha256){
+  visibleQuality={state:"error",message:"The report changed while loading. Refresh evidence to reconcile it."};
+ }
  return <section className="evidence-root" aria-label="Authenticated enterprise backend readiness">
   <div className="evidence-heading"><div><span>REAL BACKEND / VERIFIED TENANT</span><h2>Source contracts & release readiness</h2><p>These panels request data from the local authenticated FastAPI service. A passing build or UI preview is not production approval.</p></div><button onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={16}/> Refresh evidence</button></div>
   <div className="evidence-grid">
@@ -208,24 +231,6 @@ export default function BackendEvidence(){
       <small>{mta.data.caveat||"One-shot local aggregate only. No live streaming status is implied."}</small>
     </>}
   </article>
-  <article className="evidence-card" style={{marginTop:12}} aria-label="NYC TLC historical quality monitoring">
-   <div className="evidence-title"><ShieldCheck size={21}/><h3>NYC TLC historical quality monitoring</h3></div>
-   {quality.state==="loading"?<p role="status">Checking historical quality evidence...</p>:quality.state==="unauthorized"?<p>Sign in for quality monitoring.</p>:quality.state==="error"?<p role="alert">Quality evidence unavailable: {quality.message}. No unverified metrics will be shown.</p>:quality.data&&<>
-    <p><strong>{quality.data.reconciliation_ok?"Source / Silver / quarantine counts reconcile":"Reconciliation not verified"}</strong> • {quality.data.source_month} • development-only</p>
-    <div className="tlc-quality-kpis">
-      <div><small>Accepted</small><strong>{quality.data.accepted_percent.toFixed(2)}%</strong></div>
-      <div><small>Quarantined</small><strong>{quality.data.quarantined_percent.toFixed(2)}%</strong></div>
-      <div><small>Outside-month trips</small><strong>{quality.data.out_of_month_trips.toLocaleString()}</strong></div>
-      <div><small>Report age</small><strong>{quality.data.report_age_hours.toLocaleString()} hours</strong></div>
-    </div>
-    <p>Report age is elapsed time since the local historical export. <strong>It does not indicate live-feed freshness.</strong> {quality.data.report_age_band==="over_168_hours"?"Local export is over seven days old.":""}</p>
-    <div className="evidence-grid">
-     <div><h4>Validation warnings (overlapping)</h4><div className="evidence-rows">{Object.entries(quality.data.validation_warning_counts).map(([name,count])=><div key={name}><strong>{name.replaceAll("_"," ")}</strong><span>{count.toLocaleString()}</span></div>)}</div></div>
-     <div><h4>Transformation rejection reasons (overlapping)</h4><div className="evidence-rows">{Object.entries(quality.data.transformation_rejection_reasons).map(([name,count])=><div key={name}><strong>{name.replaceAll("_"," ")}</strong><span>{count.toLocaleString()}</span></div>)}</div></div>
-    </div>
-    <small>{quality.data.caveat}</small>
-   </>}
-  </article>
   <article id="taxi-gold-reporting" className="evidence-card" style={{marginTop:12}} aria-label="Local NYC TLC Gold reporting"><div className="evidence-title"><Database size={21}/><h3>Local NYC TLC Gold reporting</h3></div>
    <div className="tlc-controls"><label>Taxi reporting month
     <select value={taxiSelection?.month??""} onChange={event=>{if(isTaxiMonth(event.target.value))changeTaxiMonth(event.target.value)}}>
@@ -242,6 +247,24 @@ export default function BackendEvidence(){
      :"This preview has no recorded daily dollar or mileage check. Regenerate it to verify those figures."}</p>
     {gold.data&&<HistoricalGoldExplorer key={gold.data.source_month} daily={gold.data.daily} sourceMonth={gold.data.source_month}/>}
     <div className="evidence-rows" role="table" aria-label="Real historical daily Gold aggregates"><div role="row"><strong>Pickup date</strong><span>Trips • trip total (USD) • distance</span></div>{gold.data?.daily.map(d=><div role="row" key={d.date}><strong>{d.date}{d.within_source_month?"":" (outside source month)"}</strong><span>{d.trip_count.toLocaleString()} trips • ${d.total_amount_sum.toLocaleString()} • {d.distance_sum.toLocaleString()} mi</span></div>)}</div><small>{gold.data?.caveat}</small></>}
+  </article>
+  <article className="evidence-card" style={{marginTop:12}} aria-label="NYC TLC historical quality monitoring">
+   <div className="evidence-title"><ShieldCheck size={21}/><h3>NYC TLC historical quality monitoring</h3></div>
+   {visibleQuality.state==="loading"?<p role="status">Checking historical quality evidence...</p>:visibleQuality.state==="unauthorized"?<p>Sign in for quality monitoring.</p>:visibleQuality.state==="error"?<p role="alert">Quality evidence unavailable. {visibleQuality.message}</p>:visibleQuality.data&&<>
+    <p><strong>{visibleQuality.data.reconciliation_ok?"Source / Silver / quarantine counts reconcile":"Reconciliation not verified"}</strong> • {taxiMonthName(visibleQuality.data.source_month,true)} • development-only</p>
+    <div className="tlc-quality-kpis">
+      <div><small>Accepted</small><strong>{visibleQuality.data.accepted_percent.toFixed(2)}%</strong></div>
+      <div><small>Quarantined</small><strong>{visibleQuality.data.quarantined_percent.toFixed(2)}%</strong></div>
+      <div><small>Outside-month trips</small><strong>{visibleQuality.data.out_of_month_trips.toLocaleString()}</strong></div>
+      <div><small>Report age</small><strong>{visibleQuality.data.report_age_hours.toLocaleString()} hours</strong></div>
+    </div>
+    <p>Report age is elapsed time since the local historical export. <strong>It does not indicate live-feed freshness.</strong> {visibleQuality.data.report_age_band==="over_168_hours"?"Local export is over seven days old.":""}</p>
+    <div className="evidence-grid">
+     <div><h4>Validation warnings (overlapping)</h4><div className="evidence-rows">{Object.entries(visibleQuality.data.validation_warning_counts).map(([name,count])=><div key={name}><strong>{name.replaceAll("_"," ")}</strong><span>{count.toLocaleString()}</span></div>)}</div></div>
+     <div><h4>Transformation rejection reasons (overlapping)</h4><div className="evidence-rows">{Object.entries(visibleQuality.data.transformation_rejection_reasons).map(([name,count])=><div key={name}><strong>{name.replaceAll("_"," ")}</strong><span>{count.toLocaleString()}</span></div>)}</div></div>
+    </div>
+    <small>{visibleQuality.data.caveat}</small>
+   </>}
   </article>
   <article className="evidence-card" style={{marginTop:12}}><div className="evidence-title"><Database size={21}/><h3>NYC TLC — local historical acquisition</h3></div>
    {bronze.state==="loading"?<p>Checking local raw-file manifests...</p>:bronze.state==="unauthorized"?<p>Sign in to view locally acquired data.</p>:bronze.state==="error"?<p>Acquisition inventory unavailable: {bronze.message}</p>:<><p>Raw Parquet files found: <strong>{bronze.data?.downloads.length ?? 0}</strong> (Bronze only; no validated trip counts)</p><div className="evidence-rows">{bronze.data?.downloads.map(d=><div key={d.file_name}><strong>{d.period} • {d.file_name}</strong><span>{(d.bytes/1048576).toFixed(1)} MiB • {d.stage} • SHA-256: {d.sha256.slice(0,12)}…</span></div>)}</div>{bronze.data?.downloads.length===0&&<p>No source files acquired yet. Run the documented local NYC TLC collector first.</p>}<small>{bronze.data?.caveat}</small></>}

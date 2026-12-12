@@ -11,7 +11,7 @@ export async function GET(request: NextRequest, context: { params: { path: strin
     url.searchParams.set("q", (new URL(request.url).searchParams.get("q") || "").slice(0,80));
     url.searchParams.set("limit", "100");
   }
-  if (key === "nyc-tlc/reporting") {
+  if (key === "nyc-tlc/reporting" || key === "nyc-tlc/quality") {
     const [month, ...duplicates] = request.nextUrl.searchParams.getAll("month");
     if (duplicates.length || (month !== undefined && !isTaxiMonth(month))) {
       return NextResponse.json({ error: "Unsupported local reporting month" }, {

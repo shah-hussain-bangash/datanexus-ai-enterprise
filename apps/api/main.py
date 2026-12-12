@@ -194,10 +194,12 @@ def nyc_tlc_reporting(
         raise HTTPException(status_code=503, detail="Local historical reporting evidence unavailable") from exc
 
 @app.get("/api/v1/nyc-tlc/quality")
-def nyc_tlc_quality(user: dict = Depends(require_local_evidence)):
+def nyc_tlc_quality(month: str = DEFAULT_REPORTING_MONTH, user: dict = Depends(require_local_evidence)):
     tenant = require_tenant(user)
+    if month not in REPORTING_MONTHS:
+        raise HTTPException(status_code=422, detail="Unsupported local reporting month")
     try:
-        evidence = quality_evidence(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"))
+        evidence = quality_evidence(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"), requested_month=month)
         return {"tenant_id": tenant, **evidence}
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=503, detail="Local historical quality evidence unavailable") from exc

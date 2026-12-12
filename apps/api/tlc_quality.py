@@ -3,31 +3,40 @@
 The local data may not be licensed or approved. This endpoint serves only
 bounded aggregate metadata. It does NOT certify source completeness or freshness.
 """
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from tlc_reporting import read_preview
+from tlc_reporting import DEFAULT_REPORTING_MONTH, read_preview
 
 
-def _load(path, maximum=65536):
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > maximum:
+def _load(path, *, expected_sha256=None):
+    if not path.is_file() or path.is_symlink():
         raise FileNotFoundError("Local quality evidence unavailable")
-    item=json.loads(path.read_text(encoding="utf-8"))
+    with path.open("rb") as stream:
+        raw = stream.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("Local quality evidence exceeds the size limit")
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("Transformation manifest changed during quality reconciliation")
+    item=json.loads(raw.decode("utf-8"))
     if not isinstance(item,dict):
         raise ValueError("Malformed local quality evidence")
     return item
 
 
-def quality_evidence(data_root, now=None):
+def quality_evidence(data_root, now=None, *, requested_month=DEFAULT_REPORTING_MONTH):
+    preview=read_preview(data_root,requested_month)
     root=Path(data_root).resolve()/"nyc_tlc"
-    folder=root/"silver_gold_2024_01"
-    preview=read_preview(data_root)
-    validation=_load(root/"validation"/"yellow_tripdata_2024-01.parquet.validation.json")
-    transform=_load(folder/"transform_manifest.json")
+    folder=root/f"silver_gold_{requested_month.replace('-', '_')}"
+    file_name=f"yellow_tripdata_{requested_month}.parquet"
+    validation=_load(root/"validation"/f"{file_name}.validation.json")
+    transform=_load(folder/"transform_manifest.json", expected_sha256=preview["transform_manifest_sha256"])
     expected={
         "source":"nyc_tlc_yellow_taxi",
-        "file_name":"yellow_tripdata_2024-01.parquet",
+        "file_name":file_name,
+        "period":requested_month,
         "stage":"local_validation_report_only",
         "source_sha256":preview["source_sha256"],
         "row_count":preview["validated_source_rows"],
@@ -68,6 +77,7 @@ def quality_evidence(data_root, now=None):
         "source":"nyc_tlc_yellow_taxi",
         "source_month":preview["source_month"],
         "source_sha256":preview["source_sha256"],
+        "preview_sha256":preview["preview_sha256"],
         "validation_completed_at_utc":scanned.isoformat(),
         "report_generated_at_utc":generated.isoformat(),
         "report_age_hours":round(hours,1),

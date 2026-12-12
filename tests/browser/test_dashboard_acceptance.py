@@ -275,17 +275,25 @@ class BrowserAcceptanceTests(unittest.TestCase):
 
         january = {
             "source_month": "2024-01", "source_sha256": "a" * 64, "gold_sha256": "b" * 64,
+            "preview_sha256": "d" * 64,
             "daily": [{"date": "2024-01-01", "trip_count": 4, "distance_sum": 6,
                        "total_amount_sum": 50, "within_source_month": True}],
         }
         february = {
             "source_month": "2024-02", "source_sha256": "c" * 64,
+            "preview_sha256": "e" * 64,
             "daily": [{"date": "2024-02-29", "trip_count": 7, "distance_sum": 8,
                        "total_amount_sum": 60, "within_source_month": True},
                       {"date": "2024-03-01", "trip_count": 8, "distance_sum": 9,
                        "total_amount_sum": 70, "within_source_month": False}],
         }
         responses = {"2024-01": january, "2024-02": february}
+        quality = {
+            "2024-01": {"source_month": "2024-01", "preview_sha256": january["preview_sha256"],
+                        "accepted_percent": 90, "quarantined_percent": 10, "out_of_month_trips": 0},
+            "2024-02": {"source_month": "2024-02", "preview_sha256": february["preview_sha256"],
+                        "accepted_percent": 95, "quarantined_percent": 5, "out_of_month_trips": 8},
+        }
 
         def reporting(route):
             month = parse_qs(urlsplit(route.request.url).query).get("month", ["2024-01"])[0]
@@ -294,15 +302,28 @@ class BrowserAcceptanceTests(unittest.TestCase):
             else:
                 route.fulfill(status=503, json={})
 
+        def quality_monitoring(route):
+            selected = parse_qs(urlsplit(route.request.url).query).get("month", ["2024-01"])[0]
+            if selected in responses:
+                route.fulfill(json={**quality[selected], "reconciliation_ok": True, "report_age_hours": 1,
+                                    "validation_warning_counts": {}, "transformation_rejection_reasons": {}})
+            else:
+                route.fulfill(status=503, json={})
+
         self.page.route("**/api/portal/nyc-tlc/reporting*", reporting)
+        self.page.route("**/api/portal/nyc-tlc/quality*", quality_monitoring)
         url = BASE + "/workspaces?domain=mobility&view=historical"
         self.page.goto(url + "&gold=" + january["gold_sha256"] + "#taxi-gold-reporting")
         panel = self.page.get_by_role("article", name="Local NYC TLC Gold reporting")
+        quality_panel = self.page.get_by_role("article", name="NYC TLC historical quality monitoring")
         month = panel.get_by_label("Taxi reporting month")
         end = panel.get_by_label("Historical to date")
         expect(end).to_have_value("2024-01-31")
+        expect(quality_panel.get_by_text("90.00%", exact=True)).to_be_visible()
         month.select_option("2024-02")
         expect(end).to_have_value("2024-02-29")
+        expect(quality_panel.get_by_text("95.00%", exact=True)).to_be_visible()
+        expect(quality_panel.get_by_text("February 2024", exact=False)).to_be_visible()
         expect(panel.locator(".tlc-table tbody tr")).to_have_count(1)
         expect(panel.locator(".tlc-table tbody tr").first.get_by_role("cell", name="February", exact=True)).to_be_visible()
         self.assertNotIn("gold=", self.page.url)
@@ -314,8 +335,13 @@ class BrowserAcceptanceTests(unittest.TestCase):
         expect(end).to_have_value("2024-02-29")
         self.page.reload()
         expect(end).to_have_value("2024-02-29")
+        quality["2024-02"]["preview_sha256"] = "f" * 64
+        self.page.get_by_role("button", name="Refresh evidence").click()
+        expect(quality_panel.get_by_text("The report changed while loading.", exact=False)).to_be_visible()
+        expect(quality_panel.get_by_text("95.00%", exact=True)).to_have_count(0)
         self.page.go_back()
         expect(end).to_have_value("2024-01-31")
+        expect(quality_panel.get_by_text("90.00%", exact=True)).to_be_visible()
 
         self.page.goto(url + "&month=2024-03")
         expect(panel.get_by_text("Choose January or February 2024.", exact=False)).to_be_visible()
@@ -324,6 +350,7 @@ class BrowserAcceptanceTests(unittest.TestCase):
         month.select_option("2024-02")
         expect(panel.get_by_text("Backend unavailable (HTTP 503)", exact=False)).to_be_visible()
         expect(panel.locator(".tlc-explorer")).to_have_count(0)
+        expect(quality_panel.get_by_role("alert")).to_contain_text("HTTP 503")
 
     def test_12_assistant_citation_distinguishes_replaced_preview_and_gold(self):
         cited = "a" * 64
