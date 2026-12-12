@@ -363,6 +363,28 @@ model folders. Preparing the real authoring project still included all 48
 tracked Unified files. Saved filters, bookmark values and model expressions
 remain part of the content review before publication.
 
+### Saved Power BI sync recovery
+
+On 12 December 2026, the review-only watcher on isolated repair commit
+`7e079e8d83d5a79180e3836f02b716b8ea6cebd0` was rehearsed with a copy
+of the previously captured, sanitized Desktop project. A disposable
+local Git remote used the repaired tree as its starting point. The
+original capture and repair checkout were unchanged.
+
+| Check | Observed result |
+| --- | --- |
+| Prepare and publish the saved definitions | Preparation produced 52 project and support files. All 48 tracked Unified project definitions were included. Two definition files changed on the review branch. The disposable `main` stayed at its original tip, and the copied local JSON and cache stayed outside the package. |
+| Repeat the save and then omit a tracked definition | The repeat kept the same review commit. The incomplete save was rejected with the review tip preserved. |
+| Advance the simulated `main` independently | Sync stopped at the fast-forward check. Both remote tips were preserved. |
+| Include the reviewed commit in simulated `main` | Sync advanced the review ref to the reviewed commit history. A second run stayed at the same revision, with no new sync commit. |
+
+The [regression test](https://github.com/shah-hussain-bangash/datanexus-ai-enterprise/blob/61eb7a53a59c1ef2e10093f9083d6ed5b1ff0086/tests/test_powerbi_github_sync.py)
+preserves the divergence and recovery checks. Run it against a disposable
+remote from the repository root with
+`python -B -m unittest discover -s tests -p test_powerbi_github_sync.py -v`.
+The [operator guide](../dashboards/powerbi/README.md#save-dashboard-work-to-github)
+records when sync can resume. The authoring watcher remained paused.
+
 The integrated API passed all 23 assistant regression cases and all 19 fresh
 cases against the real local model and January Gold. The route also denied a
 viewer and an administrator from another workspace before either routing or
