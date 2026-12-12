@@ -2,7 +2,7 @@
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import HistoricalGoldExplorer, {type GoldDay} from "./historical-gold-explorer";
-import {DEFAULT_TAXI_MONTH,isTaxiMonth,TAXI_REPORTING_MONTHS,taxiMonthName,type TaxiMonth} from "../taxi-reporting-months";
+import {DEFAULT_TAXI_MONTH,isTaxiMonth,TAXI_REPORTING_MONTHS,taxiAssistantHref,taxiMonthName,type TaxiMonth} from "../taxi-reporting-months";
 import {Database,ShieldCheck,RefreshCw,AlertTriangle,LockKeyhole} from "lucide-react";
 
 type Source={id:string;name:string;historical:string;latest:string;historical_state:string;latest_state:string;approved_snapshot:string|null;verified_rows:number|null};
@@ -237,8 +237,8 @@ export default function BackendEvidence(){
      <option value="" disabled>Select a month</option>
      {TAXI_REPORTING_MONTHS.map(month=><option key={month} value={month}>{taxiMonthName(month,true)}</option>)}
     </select>
-   </label></div>
-   {gold.state==="stale"?<p role="status">The cited reporting snapshot is no longer active. <Link href="/metrics-assistant">Ask again using the active snapshot</Link>.</p>:
+   </label>{taxiSelection?.month&&<Link href={taxiAssistantHref(taxiSelection.month)}>Ask the Taxi Metrics Assistant</Link>}</div>
+   {gold.state==="stale"?<p role="status">The cited reporting snapshot is no longer active. <Link href={taxiAssistantHref(taxiSelection?.month??DEFAULT_TAXI_MONTH)}>Ask again using the active snapshot</Link>.</p>:
    gold.state==="loading"?<p role="status">Loading verified local daily aggregates...</p>:gold.state==="unauthorized"?<p>Sign in to access historical reporting.</p>:gold.state==="error"?<p>Historical reporting unavailable: {gold.message}. Run Phase 2.3 local export before viewing analytics.</p>:<><p><strong>Historical snapshot {gold.data?.source_month}</strong> • development-only, not a live source</p><div className="nx-health">
      {([["Validated source trips",gold.data?.validated_source_rows],["Accepted Silver trips",gold.data?.silver_rows],["Quarantined trips",gold.data?.quarantined_rows],["In-month trips",gold.data?.in_month_trip_count],["Outside-month trips",gold.data?.outside_month_trip_count]] as [string,number|undefined][]).map(([name,value])=><div key={name}><small>{name}</small><strong>{value===undefined?"—":value.toLocaleString()}</strong></div>)}
     </div><p>Verified data lineage: {gold.data?.source_sha256.slice(0,16)}… • {gold.data?.in_month_days} source-month dates / {gold.data?.outside_month_days} out-of-month dates</p>

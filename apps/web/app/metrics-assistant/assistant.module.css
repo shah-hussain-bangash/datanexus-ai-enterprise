@@ -11,6 +11,9 @@
 .hero h1 { margin: 6px 0 8px; font-size: clamp(31px, 5vw, 48px); letter-spacing: -.035em; line-height: 1.08; }
 .hero p { margin: 0; color: #d2e2ee; line-height: 1.55; }
 .hero .source { color: #91e3d5; font-weight: 650; font-size: 13px; }
+.months { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.months a { display: inline-flex; align-items: center; min-height: 38px; border: 1px solid #bdd8e5; border-radius: 8px; padding: 0 12px; background: #fff; color: #16415a; text-decoration: none; font-weight: 650; }
+.months a[aria-current="page"] { background: #d8f1ed; border-color: #087a6f; color: #0a4b42; }
 .grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .card { min-width: 0; border: 1px solid #d4e1eb; border-radius: 14px; padding: 24px; background: #fff; }
 .card h2 { font-size: 21px; margin: 0 0 16px; letter-spacing: -.02em; }

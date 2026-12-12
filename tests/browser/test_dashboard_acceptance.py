@@ -435,5 +435,43 @@ class BrowserAcceptanceTests(unittest.TestCase):
         expect(trigger).to_be_focused()
         expect(trigger).to_have_attribute("aria-expanded", "false")
 
+    def test_15_assistant_february_link_and_citation_keep_report_scope(self):
+        february = {
+            "source_month": "2024-02", "source_sha256": "a" * 64,
+            "gold_sha256": "b" * 64, "preview_sha256": "c" * 64,
+            "daily": [{"date": "2024-02-29", "trip_count": 7, "distance_sum": 8,
+                       "total_amount_sum": 60, "within_source_month": True}],
+        }
+        cited = {
+            "source_id": "nyc_tlc_yellow_taxi.local_gold", "source_month": "2024-02",
+            "gold_sha256": february["gold_sha256"], "preview_sha256": february["preview_sha256"],
+            "start": "2024-02-01", "end": "2024-02-29", "fields": ["in_month_trip_count"],
+        }
+        self.context.add_cookies([{"name": "datanexus_session", "value": "browser-fixture", "url": BASE}])
+        self.page.route("**/api/portal/nyc-tlc/reporting?month=2024-02",
+                        lambda route: route.fulfill(json=february))
+        self.page.route("**/api/portal/nyc-tlc/metrics-assistant?month=2024-02",
+                        lambda route: route.fulfill(json={
+                            "status": "answered", "answer": "Seven accepted pickups in February.",
+                            "citations": [cited],
+                        }))
+        self.page.goto(BASE + "/workspaces?domain=mobility&view=historical&month=2024-02")
+        self.page.get_by_role("link", name="Ask the Taxi Metrics Assistant").click()
+        choice = self.page.get_by_role("navigation", name="Taxi assistant reporting month")
+        expect(choice.get_by_role("link", name="February 2024")).to_have_attribute("aria-current", "page")
+        question = "How many accepted taxi trips were there in February 2024?"
+        with self.page.expect_request("**/api/portal/nyc-tlc/metrics-assistant?month=2024-02") as submitted:
+            self.page.get_by_role("button", name=question, exact=True).click()
+        self.assertEqual(submitted.value.post_data_json, {"question": question})
+        link = self.page.get_by_role("link", name="NYC Yellow Taxi Gold reporting")
+        expect(link).to_have_attribute("href", re.compile(r"month=2024-02"))
+        link.click()
+        expect(self.page.get_by_label("Taxi reporting month")).to_have_value("2024-02")
+        expect(self.page.get_by_role("button", name="2024-02-29", exact=True)).to_be_visible()
+        self.page.get_by_role("link", name="Ask the Taxi Metrics Assistant").click()
+        choice.get_by_role("link", name="January 2024").click()
+        expect(choice.get_by_role("link", name="January 2024")).to_have_attribute("aria-current", "page")
+        expect(self.page.get_by_role("link", name="NYC Yellow Taxi Gold reporting")).to_have_count(0)
+
 if __name__ == "__main__":
     unittest.main()

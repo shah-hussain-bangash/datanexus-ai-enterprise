@@ -3,7 +3,7 @@ import os
 import sqlite3
 import time
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from auth import authenticate, end_session, issue_token, oidc_account, oidc_enabled, require_user, session_db_path, settings, TTL_SECONDS
 import oidc
@@ -212,15 +212,20 @@ class MetricsQuestion(BaseModel, extra="forbid"):
 @app.post("/api/v1/nyc-tlc/metrics-assistant")
 def nyc_tlc_metrics_assistant(
     payload: MetricsQuestion,
+    request: Request,
     response: Response,
+    month: str = DEFAULT_REPORTING_MONTH,
     user: dict = Depends(require_local_evidence),
 ):
     response.headers["Cache-Control"] = "no-store"
+    if month not in REPORTING_MONTHS or len(request.query_params.getlist("month")) > 1:
+        raise HTTPException(status_code=422, detail="Unsupported local reporting month")
     try:
         return answer_question(
             payload.question,
-            lambda: read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev")),
+            lambda: read_preview(os.getenv("DATANEXUS_DATA_ROOT", "/opt/project/data/dev"), month),
             route=route_question,
+            source_month=month,
         )
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=503, detail="Local historical reporting evidence unavailable") from exc

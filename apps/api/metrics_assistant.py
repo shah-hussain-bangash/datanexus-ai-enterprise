@@ -30,29 +30,28 @@ def normalize(question):
     return " ".join(question.casefold().split()).removesuffix("?").rstrip()
 
 
-QUESTION_KEYS = {
-    normalize(question): key for key, questions in QUESTIONS.items() for question in questions
-}
-
-
-def answer_question(question, load_snapshot, route=None):
+def answer_question(question, load_snapshot, route=None, *, source_month="2024-01"):
+    first = date.fromisoformat(source_month + "-01")
+    period = first.strftime("%B %Y")
+    questions = {intent: tuple(prompt.replace("January 2024", period) for prompt in prompts)
+                 for intent, prompts in QUESTIONS.items()}
     normalized = normalize(question)
-    key = QUESTION_KEYS.get(normalized)
+    key = next((intent for intent, prompts in questions.items() if normalized in map(normalize, prompts)), None)
     routing = "exact_question"
-    if key is None and route is not None:
+    if key is None and route is not None and source_month == "2024-01":
         key = route(normalized)
         routing = "local_model"
     if key not in QUESTIONS:
         return {
             "status": "unsupported",
-            "answer": "This assistant can answer a limited set of questions about the local January 2024 NYC taxi snapshot.",
-            "supported_questions": [questions[0] for questions in QUESTIONS.values()],
+            "answer": f"This assistant can answer a limited set of questions about the local {period} NYC taxi snapshot.",
+            "supported_questions": [prompts[0] for prompts in questions.values()],
             "citations": [],
         }
 
     snapshot = load_snapshot()
-    month = snapshot["source_month"]
-    first = date.fromisoformat(month + "-01")
+    if snapshot["source_month"] != source_month:
+        raise ValueError("Snapshot does not match the requested reporting month")
     day_count = monthrange(first.year, first.month)[1]
     daily = {}
     for row in snapshot["daily"]:
@@ -69,7 +68,6 @@ def answer_question(question, load_snapshot, route=None):
         raise ValueError("In-month reporting evidence does not reconcile")
 
     last = first.replace(day=day_count)
-    period = first.strftime("%B %Y")
     if key == "trip_total":
         answer = f"The local NYC Yellow Taxi report contains {total:,} accepted pickup trips in {period}."
         value = {"trips": total}
@@ -97,7 +95,8 @@ def answer_question(question, load_snapshot, route=None):
         "value": value,
         "citations": [{
             "source_id": "nyc_tlc_yellow_taxi.local_gold",
-            "reporting_endpoint": "/api/v1/nyc-tlc/reporting",
+            "reporting_endpoint": "/api/v1/nyc-tlc/reporting" + (f"?month={source_month}" if source_month != "2024-01" else ""),
+            "source_month": source_month,
             "start": first.isoformat(),
             "end": last.isoformat(),
             "gold_sha256": snapshot["gold_sha256"],

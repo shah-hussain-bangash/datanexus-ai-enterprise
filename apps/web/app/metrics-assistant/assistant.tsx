@@ -2,14 +2,8 @@
 
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
+import { DEFAULT_TAXI_MONTH, type TaxiMonth } from "../taxi-reporting-months";
 import styles from "./assistant.module.css";
-
-const examples = [
-  "How many accepted taxi trips were there in January 2024?",
-  "Which day had the most taxi trips in January 2024?",
-  "What was the average daily taxi trip count in January 2024?",
-  "What dates does the taxi report cover?",
-];
 
 type Citation = {
   source_id: string;
@@ -18,6 +12,7 @@ type Citation = {
   fields: string[];
   gold_sha256: string;
   preview_sha256?: string;
+  source_month?: TaxiMonth;
 };
 
 type Answer = {
@@ -26,7 +21,7 @@ type Answer = {
   citations: Citation[];
 };
 
-export default function Assistant() {
+export default function Assistant({ month, period }: { month: TaxiMonth; period: string }) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<"sign-in" | "permission" | "unavailable" | null>(null);
@@ -40,7 +35,8 @@ export default function Assistant() {
     setError(null);
     setBusy(true);
     try {
-      const response = await fetch("/api/portal/nyc-tlc/metrics-assistant", {
+      const query = month === DEFAULT_TAXI_MONTH ? "" : `?month=${month}`;
+      const response = await fetch("/api/portal/nyc-tlc/metrics-assistant" + query, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: prompt }),
@@ -49,7 +45,13 @@ export default function Assistant() {
       if (response.status === 401) setError("sign-in");
       else if (response.status === 403) setError("permission");
       else if (!response.ok) setError("unavailable");
-      else setAnswer((await response.json()) as Answer);
+      else {
+        const result = (await response.json()) as Answer;
+        if (result.status === "answered" && (result.citations.length !== 1
+            || (result.citations[0].source_month ?? DEFAULT_TAXI_MONTH) !== month)) {
+          setError("unavailable");
+        } else setAnswer(result);
+      }
     } catch {
       setError("unavailable");
     } finally {
@@ -61,6 +63,12 @@ export default function Assistant() {
     event.preventDefault();
     void ask(question);
   }
+  const examples = [
+    `How many accepted taxi trips were there in ${period}?`,
+    `Which day had the most taxi trips in ${period}?`,
+    `What was the average daily taxi trip count in ${period}?`,
+    "What dates does the taxi report cover?",
+  ];
 
   return (
     <div className={styles.grid}>
@@ -89,6 +97,7 @@ export default function Assistant() {
                     pathname: "/workspaces",
                     query: {
                       domain: "mobility", view: "historical", gold: cite.gold_sha256,
+                      ...(month !== DEFAULT_TAXI_MONTH && { month }),
                       ...(cite.preview_sha256 && { preview: cite.preview_sha256 }),
                     },
                     hash: "taxi-gold-reporting",

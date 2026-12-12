@@ -103,6 +103,8 @@ def gold_expectations(data_root):
     values["peak_day"][2].extend(values["peak_day"][0]["dates"])
     provenance = {
         "source_id": "nyc_tlc_yellow_taxi.local_gold", "reporting_endpoint": REPORTING,
+        "source_month": "2024-01",
+        "preview_sha256": hashlib.sha256(gold.with_name("reporting_preview.json").read_bytes()).hexdigest(),
         "start": start, "end": end, "gold_sha256": hashlib.sha256(gold.read_bytes()).hexdigest(),
     }
     return values, provenance

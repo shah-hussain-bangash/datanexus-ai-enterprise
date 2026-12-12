@@ -727,6 +727,24 @@ visible. Restoring the file and refreshing recovered the quality
 panel. A separate browser regression changed one response fingerprint
 and verified that the Portal withheld mismatched quality figures.
 
+### Month-scoped Taxi Metrics Assistant
+
+On 12 December 2026, a production build of the Portal was tested on
+loopback against validated local January and February previews. The
+report’s assistant link kept the selected month. January returned
+2,926,979 trips. February returned 2,966,765 trips and covered 1–29
+February. Its citation reopened the February report with both preview
+and Gold fingerprints pinned to the source evidence.
+
+A January question asked in February returned an abstention without a
+citation. Removing the disposable February preview returned HTTP 503
+while the January result was still available. The Portal rejected
+anonymous requests with HTTP 401 and rejected unsupported and repeated
+month parameters with HTTP 422. February uses exact question matching.
+January’s four exact questions and three access controls also passed
+the independent evaluator.
+
+
 ## Production acceptance
 
 The release gate still returned **BLOCKED, 0/16**. The priority for external

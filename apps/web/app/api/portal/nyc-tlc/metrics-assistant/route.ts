@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isTaxiMonth } from "@/app/taxi-reporting-months";
 
 export const dynamic = "force-dynamic";
 
@@ -46,12 +47,18 @@ export async function POST(request: NextRequest) {
   const token = request.cookies.get("datanexus_session")?.value;
   if (!token) return reply({ error: "Authentication required" }, 401);
 
+  const [month, ...duplicates] = request.nextUrl.searchParams.getAll("month");
+  if (duplicates.length || (month !== undefined && !isTaxiMonth(month))) {
+    return reply({ error: "Unsupported local reporting month" }, 422);
+  }
   const question = await readQuestion(request);
   if (question === null) return reply({ error: "Enter a question of up to 160 characters" }, 400);
 
+  const url = new URL("/api/v1/nyc-tlc/metrics-assistant", process.env.API_INTERNAL_URL || "http://api:8000");
+  if (month !== undefined) url.searchParams.set("month", month);
   try {
     const response = await fetch(
-      new URL("/api/v1/nyc-tlc/metrics-assistant", process.env.API_INTERNAL_URL || "http://api:8000"),
+      url,
       {
         method: "POST",
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },

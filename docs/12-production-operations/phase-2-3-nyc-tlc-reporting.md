@@ -49,8 +49,11 @@ select **February 2024** from **Taxi reporting month**. The Portal keeps the
 choice in the `month` URL parameter and resets date and metric filters for the
 selected snapshot. February defaults through 29 February 2024. If the
 February snapshot is missing, its selection stays visible and the report
-shows the unavailable state. The Taxi Metrics Assistant and Unified Power BI
-taxi export use the January workflow.
+shows the unavailable state. Use **Ask the Taxi Metrics Assistant** to open
+the assistant for the selected month. February supports the listed exact
+questions for trip total, peak day, daily average, and date coverage. Answers
+link back to the exact reporting preview. Optional model routing and the
+Unified Power BI taxi export continue to use the January workflow.
 
 To reproduce with an isolated data root on a machine with PyArrow:
 
