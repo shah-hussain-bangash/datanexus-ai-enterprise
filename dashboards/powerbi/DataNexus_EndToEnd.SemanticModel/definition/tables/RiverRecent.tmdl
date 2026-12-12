@@ -1,0 +1,84 @@
+table RiverRecent
+	lineageTag: f211ceb2-4274-4959-ae2c-e33f2c3a8812
+
+	column station_id
+		dataType: string
+		lineageTag: 59164612-fee4-40af-9967-8e6fc6892525
+		summarizeBy: none
+		sourceColumn: station_id
+
+	column time_series_id
+		dataType: string
+		lineageTag: 7eba2c29-109a-4e80-8bbe-facf9ab50dd0
+		summarizeBy: none
+		sourceColumn: time_series_id
+
+	column time_utc
+		dataType: string
+		lineageTag: d74d3207-54a8-4af3-b7b6-4753faa6f1d1
+		summarizeBy: none
+		sourceColumn: time_utc
+
+	column discharge_cfs
+		dataType: double
+		lineageTag: 8c349962-a263-4c71-b134-e4330861d0cf
+		summarizeBy: none
+		sourceColumn: discharge_cfs
+
+	column unit
+		dataType: string
+		lineageTag: 147623c7-4110-4200-ad88-8dcdf5282de0
+		summarizeBy: none
+		sourceColumn: unit
+
+	column parameter_code
+		dataType: string
+		lineageTag: bd095497-9e56-4853-a201-1b0dbed46789
+		summarizeBy: none
+		sourceColumn: parameter_code
+
+	column approval_status
+		dataType: string
+		lineageTag: 44fda032-0e70-4180-8b86-31f129424310
+		summarizeBy: none
+		sourceColumn: approval_status
+
+	column qualifier
+		dataType: string
+		lineageTag: 56bff47f-2edf-410d-ba3b-4d68685f34f7
+		summarizeBy: none
+		sourceColumn: qualifier
+
+	column retrieved_at_utc
+		dataType: string
+		lineageTag: 146cd1cc-7393-41ca-9872-cd40f5e71a68
+		summarizeBy: none
+		sourceColumn: retrieved_at_utc
+
+	column exported_at_utc
+		dataType: string
+		lineageTag: b8699927-0f12-44bc-be42-9f923ed9c0c1
+		summarizeBy: none
+		sourceColumn: exported_at_utc
+
+	column age_seconds_at_export
+		dataType: int64
+		lineageTag: 6b6d92c0-18cb-4313-83a8-dd73431c9fad
+		summarizeBy: none
+		sourceColumn: age_seconds_at_export
+
+	column freshness_at_export
+		dataType: string
+		lineageTag: 39f7b3cc-b5c0-4ac0-86b2-d9d3a6e60d19
+		summarizeBy: none
+		sourceColumn: freshness_at_export
+
+	partition RiverRecent = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\DataNexus_Overview_Data.json")),
+				    Raw = Record.FieldOrDefault(Inventory, "river_recent", {}),
+				    Rows = Table.FromRecords(Raw, type table [station_id=text, time_series_id=text, time_utc=text, discharge_cfs=number, unit=text, parameter_code=text, approval_status=text, qualifier=nullable text, retrieved_at_utc=text, exported_at_utc=text, age_seconds_at_export=Int64.Type, freshness_at_export=text])
+				in
+				    Rows

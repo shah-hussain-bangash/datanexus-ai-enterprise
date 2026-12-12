@@ -1,0 +1,64 @@
+table EnergyHourly
+	lineageTag: 492819b9-aa89-42e5-868e-57d8f91bf86a
+
+	measure 'Energy Hours Observed' = COUNTROWS(EnergyHourly)
+		formatString: #,0
+		lineageTag: e09137fa-9003-456c-a0f9-015cd0926fb2
+
+	measure 'Total Demand MWh' = SUM(EnergyHourly[demand_mwh])
+		formatString: #,0
+		lineageTag: b16d73a0-2793-4fd1-8b6e-19ee3460a442
+
+	measure 'Average Hourly Demand MWh' = AVERAGE(EnergyHourly[demand_mwh])
+		formatString: #,0.0
+		lineageTag: fa4e1ec5-a1e9-4013-bdc6-1cfd3837ff28
+
+	column respondent
+		dataType: string
+		lineageTag: 72797f6d-18cc-413c-9898-3e99e7a1272a
+		sourceColumn: respondent
+
+	column date
+		dataType: dateTime
+		formatString: dd MMM yyyy
+		lineageTag: ebd0a2b8-4d85-4a41-bd6b-a6dbd874aa37
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+		annotation SummarizationSetBy = Automatic
+
+	column period_utc
+		dataType: string
+		lineageTag: 90b7466d-a1ba-435b-a496-4f844f8188cb
+		sourceColumn: period_utc
+
+	column demand_mwh
+		dataType: double
+		lineageTag: 1fd16fb2-cdbe-4755-a1a5-971178fa5e9a
+		sourceColumn: demand_mwh
+
+	column source_unit
+		dataType: string
+		lineageTag: 7c3082d7-090a-428c-b038-b04970cb8391
+		sourceColumn: source_unit
+
+	column series_type
+		dataType: string
+		lineageTag: e0f3be81-b86e-436b-ac28-17aa47667061
+		sourceColumn: series_type
+
+	partition EnergyHourly = m
+		mode: import
+		source =
+				let
+				    Inventory = Json.Document(File.Contents(PowerBIDataRoot & "\\DataNexus_Overview_Data.json")),
+				    Raw = Inventory[energy_hourly],
+				    Empty = #table(type table [respondent=text,date=date,period_utc=text,demand_mwh=number,source_unit=text,series_type=text], {}),
+				    Rows = if List.Count(Raw)=0 then Empty else Table.FromRecords(Raw),
+				    Typed = Table.TransformColumnTypes(Rows, {{"respondent",type text},{"date",type date},{"period_utc",type text},{"demand_mwh",type number},{"source_unit",type text},{"series_type",type text}})
+				in
+				    Typed
+
+	annotation PBI_ResultType = Table

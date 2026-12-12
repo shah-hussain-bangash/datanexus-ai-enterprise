@@ -1,0 +1,90 @@
+table DashboardSeries
+	lineageTag: 374ca4c6-b8b6-4745-b044-a52c1f1503d9
+
+	measure 'Dashboard Selection' = IF(ISFILTERED(DashboardSeries[Report]), SELECTEDVALUE(DashboardSeries[Report]), "NYC Yellow Taxi")
+		lineageTag: 53b0e581-2e18-4df3-87cd-71351b9c1407
+
+	measure 'Dashboard Value' = VAR ReportName = [Dashboard Selection] RETURN CALCULATE(MAX(DashboardSeries[Value]), KEEPFILTERS(DashboardSeries[Report] = ReportName))
+		formatString: #,0.##
+		lineageTag: 4db93cac-880d-48d3-9b67-78c2237d5b6d
+
+	measure 'Dashboard Trend Title' = VAR ReportName = [Dashboard Selection] VAR Metric = CALCULATE(MAX(DashboardSeries[Metric]), KEEPFILTERS(DashboardSeries[Report] = ReportName)) VAR UnitText = CALCULATE(MAX(DashboardSeries[Unit]), KEEPFILTERS(DashboardSeries[Report] = ReportName)) RETURN IF(ISBLANK(Metric), "Select a report", Metric & " (" & UnitText & ")")
+		lineageTag: 38010e04-7764-429b-a551-f46ec1aac24d
+
+	measure 'Dashboard Latest Reading' = VAR ReportName = [Dashboard Selection] VAR LastPoint = CALCULATE(MAX(DashboardSeries[Observed]), KEEPFILTERS(DashboardSeries[Report] = ReportName)) VAR Reading = CALCULATE([Dashboard Value], KEEPFILTERS(DashboardSeries[Observed] = LastPoint)) VAR UnitText = CALCULATE(MAX(DashboardSeries[Unit]), KEEPFILTERS(DashboardSeries[Report] = ReportName)) VAR NumberFormat = IF(Reading = INT(Reading), "#,0", IF(ReportName = "Coastal Water Levels", "#,0.000", "#,0.00")) RETURN IF(ISBLANK(Reading), "No data", FORMAT(Reading, NumberFormat) & " " & UnitText)
+		lineageTag: f1663329-52d7-4508-9e64-f95c2fd8624b
+
+	measure 'Dashboard Observation Window' = VAR ReportName = [Dashboard Selection] VAR FirstPoint = CALCULATE(MIN(DashboardSeries[Observed]), KEEPFILTERS(DashboardSeries[Report] = ReportName)) VAR LastPoint = CALCULATE(MAX(DashboardSeries[Observed]), KEEPFILTERS(DashboardSeries[Report] = ReportName)) RETURN IF(ISBLANK(LastPoint), "No data", IF(INT(FirstPoint) = INT(LastPoint), FORMAT(LastPoint, "dd MMM yyyy"), FORMAT(FirstPoint, "dd MMM yy") & " – " & FORMAT(LastPoint, "dd MMM yy")))
+		lineageTag: f7bbc775-d991-47e1-b87b-27ac33430e72
+
+	column Report
+		dataType: string
+		lineageTag: 7783f669-0bd7-4a30-b596-73486fbf18b4
+		summarizeBy: none
+		sourceColumn: Report
+
+	column Domain
+		dataType: string
+		lineageTag: 32f12e8d-fd92-45be-a203-c4d21801b3b6
+		summarizeBy: none
+		sourceColumn: Domain
+
+	column Metric
+		dataType: string
+		lineageTag: 47e49783-a861-405d-95f6-2e0f3fe72cdd
+		summarizeBy: none
+		sourceColumn: Metric
+
+	column Unit
+		dataType: string
+		lineageTag: 92ed80d7-0a60-4a68-88a3-0c44e4389357
+		summarizeBy: none
+		sourceColumn: Unit
+
+	column Observed
+		dataType: dateTime
+		lineageTag: 5937b004-03e3-407b-85a4-df2ea2d1cb30
+		summarizeBy: none
+		sourceColumn: Observed
+
+	column Period
+		dataType: string
+		lineageTag: d3fa136c-3f48-4bf0-ab49-3143eb122c19
+		summarizeBy: none
+		sourceColumn: Period
+		sortByColumn: Observed
+
+	column Value
+		dataType: double
+		lineageTag: 03f87080-eb9f-4643-945b-628263867669
+		summarizeBy: none
+		sourceColumn: Value
+
+	partition DashboardSeries = m
+		mode: import
+		source =
+				let
+				    Series = (Source as table, Axis as text, ValueField as nullable text, Aggregate as function, Report as text, Domain as text, Metric as text, Unit as text) as table =>
+				        let
+				            Observed = Table.TransformColumns(Table.RenameColumns(Source, {{Axis, "Observed"}}), {{"Observed", DateTime.From, type datetime}}),
+				            Valid = Table.SelectRows(Observed, each [Observed] <> null and (ValueField = null or Record.Field(_, ValueField) <> null)),
+				            Daily = Table.Group(Valid, {"Observed"}, {{"Value", each Aggregate(if ValueField = null then Table.ToRecords(_) else Table.Column(_, ValueField)), type number}}),
+				            WithPeriod = Table.AddColumn(Daily, "Period", each DateTime.ToText([Observed], if Report = "MTA Service" then "dd MMM yyyy HH:mm:ss" else "dd MMM yyyy", "en-US"), type text),
+				            WithReport = Table.AddColumn(WithPeriod, "Report", each Report, type text),
+				            WithDomain = Table.AddColumn(WithReport, "Domain", each Domain, type text),
+				            WithMetric = Table.AddColumn(WithDomain, "Metric", each Metric, type text)
+				        in
+				            Table.AddColumn(WithMetric, "Unit", each Unit, type text),
+				    Combined = Table.Combine({
+				        Series(Table.SelectRows(DataNexus_Daily_Trips, each [within_source_month] = true), "date", "trip_count", List.Sum, "NYC Yellow Taxi", "Urban Mobility", "Trips in source month", "trips"),
+				        Series(Table.TransformColumns(MTA, {{"provider_timestamp_utc", each DateTimeZone.RemoveZone(DateTimeZone.ToUtc(DateTimeZone.FromText(_))), type datetime}}), "provider_timestamp_utc", "entities", List.Max, "MTA Service", "Urban Mobility", "Entities per stored observation", "entities"),
+				        Series(AviationDaily, "date", "events", List.Sum, "Aviation", "Aviation", "Aviation events in local sample", "events"),
+				        Series(SeismicEvents, "date", null, List.Count, "Earthquakes", "Seismic Activity", "Earthquakes per day", "events"),
+				        Series(WeatherDaily, "date", "tmax_c", List.Average, "Weather", "Weather", "Daily maximum air temperature", "°C"),
+				        Series(CoastalHourly, "date", "height_m", List.Average, "Coastal Water Levels", "Coastal Water Levels", "Daily mean water height", "m above MLLW"),
+				        Series(RiverDaily, "date", "mean_discharge_cfs", List.Average, "River Discharge", "River Discharge", "Daily mean river discharge", "ft³/s"),
+				        Series(EnergyHourly, "date", "demand_mwh", List.Average, "Energy Demand", "Energy", "Daily mean hourly demand", "MWh"),
+				        Series(PropertyDaily, "date", "sales_count", List.Sum, "Dubai Property", "Dubai Property", "Sales transactions in local sample", "transactions")
+				    })
+				in
+				    Combined

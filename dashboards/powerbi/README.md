@@ -29,14 +29,49 @@ provider data or writes to those artifacts. Then use Home > Refresh in Power BI.
 The teal Home > Refresh label on the report is a reminder; it is not an
 in-report refresh action. Dataset selection filters imported data immediately.
 
+## Interactive report and recent source readings
+
+[DataNexus_Interactive_Dashboard.pbip](DataNexus_Interactive_Dashboard.pbip)
+opens a separate single-page report with nine report options across eight data
+domains and a recent source readings table. In Power BI Desktop, set
+`DataNexusRoot` and `PowerBIDataRoot` under **Transform data > Edit parameters**.
+
+From the repository root, export the local data and then select **Home > Refresh**:
+
+```text
+python dashboards/powerbi/Update_DataNexus_Overview.py --repo <DataNexusRoot> --output <PowerBIDataRoot>/DataNexus_Overview_Data.json
+```
+
+This export uses existing local artifacts. Recent readings show the provider's
+recorded source time.
+
 ## Save dashboard work to GitHub
 
 Edit and save this PBIP project. The authoring computer's dashboard-only watcher
-waits for a stable save, sanitizes machine-specific paths, and pushes project
-source to this folder using existing Git credentials. Automatic uploads require
-the computer to be running and online. Unrelated repository changes are never
-staged, and force-push is never used.
+waits for a stable save, sanitizes machine-specific paths, and publishes additions
+and edits to the Unified PBIP entry point, report, and semantic model on the
+`codex/powerbi-dashboard-sync` review branch. Review its diff in a pull
+request before applying it to the release. Shared
+documentation, exporters, and other Power BI projects stay outside its publish
+scope. If a tracked Unified file disappears, the watcher pauses publishing so
+the removal can be reviewed. It also stops on unexpected tracked changes or
+divergent branch history in its isolated checkout.
 
-PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
-credentials, and logs remain local. This is editable report source, not a live
-Power BI Service deployment. Refresh requires the corresponding local artifacts.
+Stop any previous watcher before installing a replacement. The review watcher
+uses a new `checkout-review` directory under its sync state folder. Use
+`--prepare <separate-local-directory>` to review a sanitized package without
+contacting Git. Use `--once` for a single review-branch upload, `--start` for
+automatic review-branch uploads and `--stop` to pause the watcher. Keep the
+same `--source` and `--state` paths for repeat runs.
+
+The watcher publishes known PBIR and TMDL definition files plus the project’s
+theme. Imported files, caches, unapplied queries and unrelated JSON stay out
+of the prepared and synced package. As part of PR review, inspect saved filter
+values, bookmarks and model expressions for private values. Power BI can
+persist them in definition metadata. [Microsoft’s PBIR format guide](https://learn.microsoft.com/en-us/power-bi/developer/projects/projects-report)
+
+If `main` and the review branch diverge, sync stops at the fast-forward
+check. Review the outstanding changes in a separate Git checkout. Sync can
+resume once the reviewed commits are included in `main`'s history. A squash
+merge can leave the histories divergent even if the contents match. Keep
+the watcher paused while a maintainer reconciles the review branch.

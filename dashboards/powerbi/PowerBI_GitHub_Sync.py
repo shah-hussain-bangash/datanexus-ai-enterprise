@@ -1,13 +1,22 @@
-"""Dashboard-only, data-free Power BI project sync to the DataNexus GitHub repo."""
-import argparse,hashlib,json,os,re,shutil,subprocess,sys,time
+"""Publish Unified Power BI project definitions to a Git review branch."""
+import argparse,hashlib,json,os,re,subprocess,sys,time
 from datetime import datetime,timezone
-from pathlib import Path
+from pathlib import Path,PurePosixPath
 
-URL='https://github.com/shah-hussain-bangash/DataNexus-AI-Enterprise.git'
+URL='https://github.com/shah-hussain-bangash/datanexus-ai-enterprise.git'
 PREFIX='dashboards/powerbi'
 NAME='DataNexus_Unified'
-REPO_ID='shah-hussain-bangash/DataNexus-AI-Enterprise'
+REPO_ID='shah-hussain-bangash/datanexus-ai-enterprise'
+REVIEW_BRANCH='codex/powerbi-dashboard-sync'
 IGNORED={'.pbi','.git','node_modules','__pycache__'}
+REPORT_DEFINITION = re.compile(
+    r'definition/(?:report(?:Extensions)?\.json|version\.json|'
+    r'pages/(?:pages\.json|[^/]+/(?:page\.json|visuals/[^/]+/(?:visual|mobile)\.json))|'
+    r'bookmarks/(?:bookmarks\.json|[^/]+\.bookmark\.json))'
+)
+REPORT_RESOURCES = re.compile(
+    r'StaticResources/(?:RegisteredResources/DataNexusTheme\.json|SharedResources/BaseThemes/[^/]+\.json)'
+)
 README='''# DataNexus AI - one-page Power BI dashboard
 
 Open `DataNexus_Unified.pbip` in Power BI Desktop. The single dataset dropdown
@@ -41,15 +50,14 @@ in-report refresh action. Dataset selection filters imported data immediately.
 
 ## Save dashboard work to GitHub
 
-Edit and save this PBIP project. The authoring computer's dashboard-only watcher
-waits for a stable save, sanitizes machine-specific paths, and pushes project
-source to this folder using existing Git credentials. Automatic uploads require
-the computer to be running and online. Unrelated repository changes are never
-staged, and force-push is never used.
+Edit and save this PBIP project. The watcher waits for a stable save, sanitizes
+machine-specific paths, and uses Git credentials to publish project changes
+to the `codex/powerbi-dashboard-sync` review branch.
 
-PBIX files, imported data, local JSON aggregates, Parquet, SQLite, caches,
-credentials, and logs remain local. This is editable report source, not a live
-Power BI Service deployment. Refresh requires the corresponding local artifacts.
+The watcher selects known report and model definition files. Imported data files
+and local caches stay local. Review saved filter values, bookmark values, and
+model expressions before merging. Refresh requires the corresponding local
+artifacts.
 '''
 IGNORE='''**/.pbi/
 *.pbix
@@ -68,15 +76,17 @@ sync-status.json
 '''
 
 def prepare(source):
+    source=source.resolve()
     files={}
     entry=source/(NAME+'.pbip')
     if not entry.is_file():raise ValueError('Save the DataNexus_Unified PBIP project first')
     candidates=[entry]
     for suffix in ('.Report','.SemanticModel'):
         folder=source/(NAME+suffix)
-        candidates += [p for p in folder.rglob('*') if p.is_file() and not any(x in IGNORED for x in p.relative_to(source).parts) and (p.suffix in ('.json','.tmdl','.pbir','.pbism') or p.name=='.platform')]
+        candidates += [p for p in folder.rglob('*') if is_project_file(p.relative_to(source).as_posix()) and p.is_file()]
     root_strings=[str(Path.home()/'DataNexus-AI-Enterprise'),str(source)]
     for p in candidates:
+        if p.resolve()!=p:raise ValueError('Unexpected linked project definition: '+p.name)
         if p.stat().st_size>2_000_000:raise ValueError('Unexpected large project definition: '+p.name)
         text=p.read_text(encoding='utf-8-sig')
         if not text.strip():raise ValueError('Incomplete save: '+p.name)
@@ -107,7 +117,10 @@ expression PowerBIDataRoot = "C:\\DataNexus-PowerBI-Local" meta [IsParameterQuer
     lineageTag: 3c8f0985-af67-459b-a2dc-3ab10f1b78da
 '''.replace('    lineageTag:','\tlineageTag:')
     model=NAME+'.SemanticModel/definition/model.tmdl'
-    files[model]+='\nref expression DataNexusRoot\nref expression PowerBIDataRoot\n'
+    for parameter in ('DataNexusRoot', 'PowerBIDataRoot'):
+        reference = f'ref expression {parameter}'
+        if reference not in (line.strip() for line in files[model].splitlines()):
+            files[model] = files[model].rstrip() + '\n\n' + reference + '\n'
     files['README.md']=README;files['.gitignore']=IGNORE
     files['Update_DataNexus_Unified.py']=(source/'Update_DataNexus_Unified.py').read_text(encoding='utf-8')
     files['PowerBI_GitHub_Sync.py']=Path(__file__).read_text(encoding='utf-8')
@@ -129,50 +142,95 @@ def status(state_dir,**values):
     d={'checked_utc':datetime.now(timezone.utc).isoformat(),'process_id':os.getpid(),**values}
     (state_dir/'sync-status.json').write_text(json.dumps(d,indent=2)+'\n',encoding='utf-8')
 
+def is_project_file(relative):
+    path=PurePosixPath(relative)
+    if relative!=path.as_posix() or path.is_absolute() or '\\' in relative or ':' in relative:
+        return False
+    if relative==NAME+'.pbip':
+        return True
+    if len(path.parts)<2 or any(part.casefold() in IGNORED or part=='..' for part in path.parts):
+        return False
+    content=path.relative_to(path.parts[0]).as_posix()
+    if path.parts[0]==NAME+'.Report':
+        return (content in {'.platform','definition.pbir','semanticModelDiagramLayout.json'}
+                or REPORT_DEFINITION.fullmatch(content) is not None
+                or REPORT_RESOURCES.fullmatch(content) is not None)
+    if path.parts[0]==NAME+'.SemanticModel':
+        return (content in {'.platform','definition.pbism','diagramLayout.json'}
+                or (path.parts[1]=='definition' and path.suffix=='.tmdl'))
+    return False
+
+def project_files(files):
+    return {path:text for path,text in files.items() if is_project_file(path)}
+
+def verify_changes(changes):
+    fields=changes.rstrip('\0').split('\0') if changes else []
+    if len(fields)%2 or any(
+        action not in ('A','M') or not path.startswith(PREFIX+'/')
+        or not is_project_file(path[len(PREFIX)+1:])
+        for action,path in zip(fields[::2],fields[1::2])
+    ):
+        raise ValueError('Sync can only add or update Unified project files')
+
+def verify_review_history(checkout, revision):
+    commits = f'origin/main..{revision}'
+    if git(checkout, 'rev-list', '--merges', commits):
+        raise ValueError('Review merge commits in the Power BI sync branch')
+    for commit in git(checkout, 'rev-list', commits).splitlines():
+        verify_changes(git(checkout, 'diff', '--name-status', '--no-renames', '-z', commit+'^', commit))
+
 def sync(files,state):
-    checkout=state/'checkout'
+    files=project_files(files)
+    required={NAME+'.pbip',NAME+'.Report/definition.pbir',NAME+'.SemanticModel/definition.pbism',
+              NAME+'.SemanticModel/definition/model.tmdl'}
+    if not required<=files.keys():raise ValueError('Incomplete Unified project save')
+    checkout=state/'checkout-review'
     if not (checkout/'.git').is_dir():
         state.mkdir(parents=True,exist_ok=True)
         git(state,'clone','--single-branch','--branch','main',URL,str(checkout))
+        git(checkout,'switch','--create',REVIEW_BRANCH)
     if git(checkout,'remote','get-url','origin')!=URL:raise ValueError('Unexpected Git remote')
-    if git(checkout,'branch','--show-current')!='main':raise ValueError('Unexpected sync branch')
-    # Only this helper writes the isolated checkout. Never touch the main user checkout.
+    if git(checkout,'branch','--show-current')!=REVIEW_BRANCH:raise ValueError('Unexpected sync branch')
+    if git(checkout,'status','--porcelain=v1','-z','--untracked-files=no'):
+        raise ValueError('Review tracked changes in the sync checkout before retrying')
+
     git(checkout,'fetch','origin','main')
-    # Retry a previously rejected ordinary push before creating another commit.
-    ahead=int(git(checkout,'rev-list','--count','origin/main..HEAD'))
-    if ahead:
-        behind=int(git(checkout,'rev-list','--count','HEAD..origin/main'))
-        if behind:
-            try:git(checkout,'rebase','origin/main')
-            except Exception:
-                try:git(checkout,'rebase','--abort')
-                except Exception:pass
-                raise RuntimeError('Remote dashboard conflict; pending local commit preserved for review')
-        git(checkout,'push','origin','HEAD:main')
+    remote_ref = f'refs/heads/{REVIEW_BRANCH}'
+    tracking_ref = f'refs/remotes/origin/{REVIEW_BRANCH}'
+    remote_review = git(checkout, 'ls-remote', '--heads', 'origin', remote_ref)
+    if remote_review:
+        git(checkout, 'fetch', 'origin', f'{remote_ref}:{tracking_ref}')
+        verify_review_history(checkout, tracking_ref)
+        git(checkout, 'merge', '--ff-only', tracking_ref)
     git(checkout,'merge','--ff-only','origin/main')
-    target=(checkout/PREFIX).resolve()
-    if not target.is_relative_to(checkout.resolve()):raise ValueError('Invalid dashboard destination')
-    tracked=git(checkout,'ls-files','--',PREFIX).splitlines()
-    expected={PREFIX+'/'+p for p in files}
-    for rel in tracked:
-        path=(checkout/rel).resolve()
-        if rel not in expected:
-            if not path.is_relative_to(target):raise ValueError('Deletion outside dashboard scope')
-            if path.exists():path.unlink()
+    verify_review_history(checkout, 'HEAD')
+
+    target=checkout.resolve()/PREFIX
+    if target.resolve()!=target:raise ValueError('Invalid dashboard destination')
+    for path in git(checkout,'ls-files','-z','--',PREFIX).split('\0'):
+        rel=path[len(PREFIX)+1:]
+        if is_project_file(rel) and rel not in files:
+            raise ValueError('Review missing Unified project file before syncing: '+rel)
     for rel,text in files.items():
-        path=(target/rel).resolve()
-        if not path.is_relative_to(target):raise ValueError('Invalid project path')
+        path=target/rel
+        if path.resolve()!=path or not path.is_relative_to(target):
+            raise ValueError('Invalid project path')
         path.parent.mkdir(parents=True,exist_ok=True)
         if not path.exists() or path.read_text(encoding='utf-8')!=text:path.write_text(text,encoding='utf-8')
-    git(checkout,'add','--',PREFIX)
-    staged=git(checkout,'diff','--cached','--name-only').splitlines()
-    if any(not p.startswith(PREFIX+'/') for p in staged):raise ValueError('Staging scope exceeded')
+    paths=[PREFIX+'/'+rel for rel in files]
+    for index in range(0,len(paths),32):
+        git(checkout,'add','--',*paths[index:index+32])
+    staged=git(checkout,'diff','--cached','--name-status','--no-renames','-z')
+    verify_changes(staged)
     if staged:
         # Reuse the user's existing commit identity; do not store credentials.
         git(checkout,'commit','-m','feat(powerbi): sync saved dashboard project')
-        git(checkout,'push','origin','HEAD:main')
+    verify_review_history(checkout, 'HEAD')
     sha=git(checkout,'rev-parse','HEAD')
-    status(state,state='synced',commit=sha,repository=REPO_ID,scope=PREFIX,files=len(files))
+    upstream_sha = remote_review.split()[0] if remote_review else git(checkout, 'rev-parse', 'origin/main')
+    if sha != upstream_sha:
+        git(checkout, 'push', 'origin', f'HEAD:{remote_ref}')
+    status(state,state='synced',commit=sha,repository=REPO_ID,branch=REVIEW_BRANCH,scope=PREFIX,files=len(files))
     return sha
 
 def main():
@@ -200,7 +258,7 @@ def main():
         files=prepare(source);args.prepare.mkdir(parents=True,exist_ok=True)
         for path,text in files.items():
             dest=args.prepare/path;dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(text,encoding='utf-8')
-        print('Prepared',len(files),'data-free project files');return
+        print('Prepared',len(files),'project files');return
     if args.once:print(sync(prepare(source),state));return
     if not args.watch:p.error('Choose --prepare, --once, --start, --stop or --watch')
     # Process-level lock prevents duplicate startup/watch workers.
@@ -212,7 +270,7 @@ def main():
     seen=None;uploaded=None;quiet=time.monotonic();retry=0
     while not (state/'stop.request').exists():
         try:
-            files=prepare(source);current=digest(files)
+            files=prepare(source);current=digest(project_files(files))
             if current!=seen:seen=current;quiet=time.monotonic()
             if current!=uploaded and time.monotonic()-quiet>=12 and time.monotonic()>=retry:
                 sync(files,state);uploaded=current
